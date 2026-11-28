@@ -35,6 +35,7 @@ export interface UpyrMappingOverride {
 export interface UpyrSessionOptions {
     mode?: "suggest" | "auto";
     sensitivity?: UpyrSensitivity;
+    /** Shortest word judged at a boundary, 1 to 64. Default 2. */
     minWordLength?: number;
     exceptions?: readonly string[];
     sourceLayout?: UpyrLayout;
@@ -126,7 +127,7 @@ impl Default for SessionOptions {
         Self {
             mode: SessionMode::Suggest,
             sensitivity: Sensitivity::Conservative,
-            min_word_length: 4,
+            min_word_length: 2,
             exceptions: Vec::new(),
             source_layout: None,
             mapping_overrides: Vec::new(),
@@ -891,6 +892,31 @@ mod tests {
         assert_eq!(decision.direction, Some(Direction::EnglishToUkrainian));
         assert_eq!(decision.target_layout, Some(InputLayout::Ukrainian));
         assert!(decision.apply_after_input);
+    }
+
+    #[test]
+    fn default_session_suggests_common_short_words_and_keeps_plausible_tokens() {
+        let english = || options(Some(InputLayout::English), SessionMode::Suggest);
+        let mut engine = SessionEngine::new(english()).unwrap();
+
+        let short = type_codes(&mut engine, &["KeyY", "KeyT", "Space"]);
+        assert_eq!(short.kind, DecisionKind::Suggest);
+        assert_eq!(short.replacement.as_deref(), Some("не "));
+
+        // `db` is as plausible as `ви`: left for the host's next word.
+        engine.reset();
+        let token = type_codes(&mut engine, &["KeyD", "KeyB", "Space"]);
+        assert_ne!(token.kind, DecisionKind::Suggest);
+        assert_eq!(token.replacement, None);
+
+        let mut four = SessionEngine::new(SessionOptions {
+            min_word_length: 4,
+            ..english()
+        })
+        .unwrap();
+        let strict = type_codes(&mut four, &["KeyY", "KeyT", "Space"]);
+        assert_ne!(strict.kind, DecisionKind::Suggest);
+        assert_eq!(SessionOptions::default().min_word_length, 2);
     }
 
     #[test]

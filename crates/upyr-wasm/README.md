@@ -17,6 +17,10 @@ TypeScript facade and npm package are being built.
 `suggest` is the default mode. `auto` changes the returned decision kind from
 `suggest` to `correct`; neither mode edits the DOM inside WASM.
 
+`minWordLength` defaults to 2: common two- and three-letter words are judged
+at a boundary, and short forms that are plausible as typed (`db`, `]]`, `ШІ`)
+are left alone. Pass 4 for the earlier behaviour.
+
 The Rust source embeds TypeScript interfaces into the generated declaration.
 The binding validates option names, policy bounds, exception sizes, and physical
 mapping overrides before starting a session.
