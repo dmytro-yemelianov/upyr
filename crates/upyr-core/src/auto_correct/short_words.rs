@@ -28,13 +28,22 @@ fn collisions() -> &'static Collisions {
     })
 }
 
+/// Characters produced, with or without Shift, by the keys that are letters
+/// on the Ukrainian layout.
+const UKRAINIAN_LETTER_KEYS: [char; 16] = [
+    '[', ']', '{', '}', ';', ':', '\'', '"', ',', '.', '<', '>', '`', '~', '\\', '|',
+];
+
 /// Whether a short source word, exactly as typed, is plausible by itself and
 /// should therefore wait for context instead of being corrected alone.
 ///
 /// Listed forms match with or without attached punctuation (`db`, `db,`,
-/// `(db)`). Two English-layout shapes are code rather than words, although the
-/// same keys spell `аж`, `цю`, `-де` and `-ту`: one letter followed by `,`,
-/// `.` or `;` (`f;`, `w.`), and a leading dash (`-lt`, `-ne`).
+/// `(db)`). A short all-capitals token is an abbreviation in either script.
+/// Three English-layout shapes are code rather than words, although the same
+/// keys spell Ukrainian ones: no letter at all (`]]`, `};` for `її`, `Їж`),
+/// exactly one letter and one punctuation key (`f;`, `w.`, `f:` for `аж`,
+/// `цю`, `аЖ`), and a leading dash (`-lt` for `-де`). Lowercase `][` is the one
+/// exception: it spells `їх` and is not something anyone types on purpose.
 pub(super) fn defers_alone(typed: &str, source: Language) -> bool {
     let lower = typed.to_lowercase();
     // Brackets, quotes and digits around a token say nothing about it. The
@@ -54,17 +63,27 @@ pub(super) fn defers_alone(typed: &str, source: Language) -> bool {
     if listed.contains(core) || listed.contains(without_delimiter) {
         return true;
     }
-    // A short all-capitals token is an abbreviation in either script: `ШІ`
-    // (штучний інтелект) shares its keys with `IS`, as `DB` does with `ВИ`.
+    // `ШІ` (штучний інтелект) shares its keys with `IS`, as `DB` does with `ВИ`.
     let mut cased = typed.chars().filter(|c| c.is_alphabetic());
     if cased.clone().count() >= 2 && cased.all(char::is_uppercase) {
         return true;
     }
-    source == Language::English
-        && (lower.starts_with('-')
-            || (without_delimiter.len() == 1
-                && without_delimiter != core
-                && without_delimiter.chars().all(|c| c.is_ascii_alphabetic())))
+    if source != Language::English {
+        return false;
+    }
+    let mut characters = typed.chars();
+    match typed.chars().filter(char::is_ascii_alphabetic).count() {
+        0 => typed != "][",
+        // Exactly an identifier and one delimiter: `f;`, `w.`, `f:`.
+        1 => {
+            characters.next().is_some_and(|c| c.is_ascii_alphabetic())
+                && characters
+                    .next()
+                    .is_some_and(|c| UKRAINIAN_LETTER_KEYS.contains(&c))
+                && characters.next().is_none()
+        }
+        _ => typed.starts_with('-'),
+    }
 }
 
 /// Whether the English reading of a short Ukrainian-layout word is a word and
@@ -120,8 +139,12 @@ mod tests {
 
     #[test]
     fn code_punctuation_is_not_corrected_alone() {
-        // `її`, `їж`, `аж`, `уж`, `цю` on the same keys.
-        for word in ["]]", "];", "f;", "e;", "w."] {
+        // `її`, `їж`, `аж`, `уж`, `цю` on the same keys, with and without
+        // Shift: closing a block or a template must not rewrite it.
+        for word in [
+            "]]", "];", "f;", "e;", "w.", "}}", "};", "}]", "]}", "}[", "}:", "{}", "[]", "f:",
+            "w>", "j<",
+        ] {
             assert_eq!(replacement(&typed_en(word), &floor_two()), None, "{word}");
         }
     }
@@ -170,6 +193,10 @@ mod tests {
             // A leading punctuation key is a letter here, not code.
             (",j", "бо "),
             ("][", "їх "),
+            // More than one punctuation key around a letter is a word, not
+            // an identifier and a delimiter.
+            (";b'", "жиє "),
+            (",j.", "бою "),
         ] {
             assert_eq!(
                 replacement(&typed_en(word), &floor_two()).as_deref(),

@@ -274,8 +274,9 @@ fn dictionary_words(language: Language) -> Vec<String> {
         .collect()
 }
 
-/// Tokens typed on purpose in their own layout must survive, in every casing,
-/// with and without the built-in triggers.
+/// Tokens typed on purpose in their own layout must survive: in every casing,
+/// followed by sentence punctuation, at every sensitivity, with and without
+/// the built-in triggers.
 #[test]
 fn short_tokens_typed_on_purpose_are_never_rewritten() {
     let short = |list: Vec<String>| list.into_iter().filter(|word| is_short(word));
@@ -285,23 +286,46 @@ fn short_tokens_typed_on_purpose_are_never_rewritten() {
     latin.extend(short(dictionary_words(Language::English)));
     let mut cyrillic = words(CLEAN_CYRILLIC);
     cyrillic.extend(short(words(UKRAINIAN)));
+    cyrillic.extend(short(words(UKRAINIAN_SHORT)));
     cyrillic.extend(short(dictionary_words(Language::Ukrainian)));
 
-    let policies = [
-        AutoCorrectPolicy::default(),
-        AutoCorrectPolicy {
-            triggers: builtin_triggers(),
-            ..AutoCorrectPolicy::default()
-        },
-    ];
+    let mut policies = Vec::new();
+    for sensitivity in [
+        Sensitivity::Conservative,
+        Sensitivity::Balanced,
+        Sensitivity::Aggressive,
+    ] {
+        for triggers in [Vec::new(), builtin_triggers()] {
+            policies.push(AutoCorrectPolicy {
+                sensitivity,
+                triggers,
+                ..AutoCorrectPolicy::default()
+            });
+        }
+    }
     let mut rewritten = Vec::new();
-    for (tokens, ukrainian) in [(&latin, false), (&cyrillic, true)] {
+    for (tokens, ukrainian, endings) in [
+        (&latin, false, ["", ",", ".", ";", ":"].as_slice()),
+        // On the Ukrainian layout these are the `/` key, plain and shifted.
+        (&cyrillic, true, ["", ",", "."].as_slice()),
+    ] {
         for token in tokens {
             for cased in [token.clone(), title(token), token.to_uppercase()] {
-                let (keys, layout) = typed(&cased, ukrainian, false);
-                for policy in &policies {
-                    if let Some(text) = replacement(&keys, layout, policy) {
-                        rewritten.push(format!("{cased} -> {}", text.trim_end()));
+                for ending in endings {
+                    // A three-letter token with punctuation is four keys: long
+                    // enough for the model, as before this guard existed. A
+                    // token that already ends in punctuation gets no second one.
+                    if !ending.is_empty()
+                        && (token.chars().count() > 2 || !token.chars().all(char::is_alphabetic))
+                    {
+                        continue;
+                    }
+                    let written = format!("{cased}{ending}");
+                    let (keys, layout) = typed(&written, ukrainian, false);
+                    for policy in &policies {
+                        if let Some(text) = replacement(&keys, layout, policy) {
+                            rewritten.push(format!("{written} -> {}", text.trim_end()));
+                        }
                     }
                 }
             }

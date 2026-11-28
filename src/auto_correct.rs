@@ -137,6 +137,8 @@ pub struct AutoWordTracker {
     /// The head of the word being typed was corrected mid-word; the keys up to
     /// the next boundary finish that word and are not a word themselves.
     rest_of_word: bool,
+    /// Generation of a correction issued mid-word and not yet finished.
+    mid_word_correction: Option<u64>,
 }
 
 impl AutoWordTracker {
@@ -184,11 +186,31 @@ impl AutoWordTracker {
         self.rest_of_word = false;
     }
 
-    /// Call after a mid-word correction has been issued and the tracker
-    /// cleared. The letters that follow complete the corrected word, so they
-    /// are neither tracked nor judged: `ys` after `deca` must not turn into
-    /// `ні`. Space ends the word; any key that resets the tracker ends it too.
-    pub fn skip_rest_of_word(&mut self) {
+    /// The correction about to be applied under `generation` replaces the
+    /// beginning of a word that is still being typed. The mark survives
+    /// [`Self::clear`]: applying a correction resets the tracker before its
+    /// outcome is known.
+    pub fn mid_word_correction_issued(&mut self, generation: u64) {
+        self.mid_word_correction = Some(generation);
+    }
+
+    /// Every automatic correction ends here, after the tracker reset that
+    /// follows it. If it was the marked mid-word correction and the text was
+    /// really replaced, the letters up to the next boundary finish that word
+    /// and are skipped. Otherwise nothing changes: a correction that was
+    /// cancelled or will be retried leaves the word to be judged as usual.
+    pub fn correction_finished(&mut self, generation: u64, applied: bool) {
+        if self.mid_word_correction.take() == Some(generation) && applied {
+            self.skip_rest_of_word();
+        }
+    }
+
+    /// The letters that follow complete a word whose beginning was corrected
+    /// mid-word, so they are neither tracked nor judged: `ys` after `deca`
+    /// must not turn into `ні`. Space ends the word; any key that resets the
+    /// tracker ends it too. Applications reach this through
+    /// [`Self::correction_finished`].
+    fn skip_rest_of_word(&mut self) {
         self.clear_context();
         self.rest_of_word = true;
     }
@@ -764,7 +786,12 @@ fn evaluate_single_word(
     visible: &str,
 ) -> AutoDecision {
     let prepared = correction_policy(config);
-    let mut minimum = prepared.min_word_length;
+    let configured = prepared.min_word_length;
+    // Short Latin tokens are what a command line is made of (`pf`, `gcb`),
+    // and nothing follows the last word before Enter to confirm it. Outside
+    // the relaxations below, a word needs four letters here whatever the
+    // configured floor, as it did while four was the default.
+    let mut minimum = configured.max(4);
     let word = sample.inner.physical_word().to_ascii_lowercase();
     let intended_word = match sample.inner.source_layout() {
         SystemLayout::English => match mapping {
@@ -782,7 +809,7 @@ fn evaluate_single_word(
     // A leading physical punctuation key can be a Ukrainian initial letter.
     // Keep the normal lexical/model decision, but do not discard a three-letter
     // word such as `;er` -> `жук` before that evidence can be considered.
-    if minimum <= 4
+    if configured <= 4
         && sample.inner.source_layout() == SystemLayout::English
         && sample
             .inner
@@ -806,7 +833,7 @@ fn evaluate_single_word(
     // Keep the user's threshold for other tokens and explicit stricter settings.
     // No later word can confirm a word here, so a listed word is corrected even
     // when its typed form is plausible by itself (`nb` -> `ти`).
-    let listed = minimum <= 4
+    let listed = configured <= 4
         && matches!(
             intended_word.as_str(),
             "am" | "an"
@@ -899,7 +926,7 @@ fn evaluate_single_word(
         minimum = minimum.min(2);
     }
     let mut adjusted;
-    let policy = if minimum == prepared.min_word_length && !listed {
+    let policy = if minimum == configured && !listed {
         prepared.as_ref()
     } else {
         adjusted = (*prepared).clone();
@@ -1287,7 +1314,7 @@ mod tests {
     #[test]
     fn the_rest_of_a_word_corrected_mid_word_is_never_judged_alone() {
         let config = Config::default();
-        let mut early_corrections = 0;
+        let mut early_corrections = 0u64;
         for (intended, corpus) in [
             (
                 SystemLayout::English,
@@ -1354,12 +1381,15 @@ mod tests {
                                 upyr_core::Direction::UkrainianToEnglish => SystemLayout::English,
                                 _ => unreachable!(),
                             };
-                            tracker.clear();
                             if character != ' ' {
                                 corrected_early = true;
                                 early_corrections += 1;
-                                tracker.skip_rest_of_word();
+                                tracker.mid_word_correction_issued(early_corrections);
                             }
+                            // The application resets the tracker when the
+                            // edit commits and reports the outcome after.
+                            tracker.clear();
+                            tracker.correction_finished(early_corrections, true);
                         }
                         AutoDecision::Reset => tracker.clear(),
                         AutoDecision::Continue => {}
@@ -1374,6 +1404,55 @@ mod tests {
             early_corrections > 100,
             "{early_corrections} mid-word corrections"
         );
+    }
+
+    /// What the application does around a mid-word correction: it marks the
+    /// correction when issuing it, resets the tracker when the edit commits,
+    /// and only then learns whether the edit was applied.
+    #[test]
+    fn a_mid_word_correction_skips_the_tail_only_once_it_is_applied() {
+        let type_letters = |tracker: &mut AutoWordTracker, letters: &str| {
+            let mut sample = None;
+            for character in letters.chars() {
+                tracker.set_source_layout(Some(SystemLayout::English));
+                sample = tracker.observe(AutoKeyEvent {
+                    timestamp: None,
+                    key: if character == ' ' {
+                        Keycode::Space
+                    } else {
+                        letter_key(character)
+                    },
+                    shifted: false,
+                });
+            }
+            sample.map(|sample| sample.inner.physical_word().to_owned())
+        };
+
+        // Applied: the reset in between must not lose the mark.
+        let mut tracker = AutoWordTracker::default();
+        type_letters(&mut tracker, "deca");
+        tracker.mid_word_correction_issued(7);
+        tracker.clear();
+        tracker.correction_finished(7, true);
+        assert_eq!(type_letters(&mut tracker, "ys "), None);
+        assert_eq!(type_letters(&mut tracker, "yt ").as_deref(), Some("yt"));
+
+        // Not applied (the text changed, or the edit will be retried): the
+        // rest of the word is tracked as before.
+        let mut tracker = AutoWordTracker::default();
+        type_letters(&mut tracker, "deca");
+        tracker.mid_word_correction_issued(7);
+        tracker.correction_finished(7, false);
+        assert_eq!(type_letters(&mut tracker, "ys ").as_deref(), Some("decays"));
+
+        // A different correction finishing does not inherit a stale mark.
+        let mut tracker = AutoWordTracker::default();
+        tracker.mid_word_correction_issued(7);
+        tracker.clear();
+        tracker.correction_finished(8, true);
+        assert_eq!(type_letters(&mut tracker, "yt ").as_deref(), Some("yt"));
+        tracker.correction_finished(7, true);
+        assert_eq!(type_letters(&mut tracker, "yt ").as_deref(), Some("yt"));
     }
 
     #[test]
@@ -1600,6 +1679,24 @@ mod tests {
                 "{word} before Enter"
             );
         }
+        // A terminal is where short Latin tokens live. Words outside its own
+        // list keep the four-letter floor there, as before the default changed.
+        for word in ["nt", "pf", "nj", "xb", "gj", "gcb", "gsh", "}}", "};"] {
+            assert_eq!(
+                replacement(evaluate_terminal_with_mapping(
+                    &lone(word, english),
+                    &config,
+                    None
+                )),
+                None,
+                "{word} in a terminal"
+            );
+        }
+        assert_eq!(
+            replacement(evaluate_with_mapping(&lone("nj", english), &config, None)).as_deref(),
+            Some("то "),
+            "the same word in an ordinary app"
+        );
         // Words that were never on that list stay guarded there too.
         for word in ["db", "vb", "ps", "]]", "-lt"] {
             assert_eq!(

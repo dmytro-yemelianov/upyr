@@ -679,14 +679,15 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
         && target_known
         && !source_known
         && !dictionary_collision;
+    // The n-gram model cannot judge two or three letters, whatever the floor
+    // or the sensitivity: short words are decided by the dictionaries alone
+    // (`pdf` is not `зва`, `Svg` is not `Імп`).
+    let model_word_floor = policy.min_word_length.max(4);
     let model_match = !source_known
-        && context_characters >= minimum_characters.max(policy.min_word_length)
+        && context_characters >= minimum_characters.max(model_word_floor)
         && target_model.grams >= 3
         && target_model.coverage >= minimum_coverage
         && advantage >= required_advantage;
-    // The n-gram model cannot judge two or three letters, whatever the floor:
-    // short words are decided by the dictionaries alone (`Pdf` is not `Зва`).
-    let model_word_floor = policy.min_word_length.max(4);
     let physical_letter_model_match = word_evidence_allowed
         && !source_known
         && current_word_length >= model_word_floor
@@ -1587,6 +1588,9 @@ mod tests {
         for (typed, expected) in [
             // `щоб`, not `що,`: both are words, and the whole one was typed.
             ("oj,", "щоб "),
+            ("nj.", "тою "),
+            ("ys;", "ніж "),
+            ("yt.", "нею "),
             // `такб` is not a word, so the comma stays a comma.
             ("nfr,", "так, "),
             ("Jkmuf,", "Ольга, "),

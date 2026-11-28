@@ -253,7 +253,8 @@ fn reference_evaluate_single_word(
     boundary: &str,
 ) -> AutoDecision {
     let prepared = correction_policy(config);
-    let mut minimum = prepared.min_word_length;
+    let configured = prepared.min_word_length;
+    let mut minimum = configured.max(4);
     let word = sample.inner.physical_word().to_ascii_lowercase();
     let intended_word = match sample.inner.source_layout() {
         SystemLayout::English => match mapping {
@@ -271,7 +272,7 @@ fn reference_evaluate_single_word(
     // A leading physical punctuation key can be a Ukrainian initial letter.
     // Keep the normal lexical/model decision, but do not discard a three-letter
     // word such as `;er` -> `жук` before that evidence can be considered.
-    if minimum <= 4
+    if configured <= 4
         && sample.inner.source_layout() == SystemLayout::English
         && sample
             .inner
@@ -293,7 +294,7 @@ fn reference_evaluate_single_word(
     }
     // Common short words can establish either layout at a sentence boundary.
     // Keep the user's threshold for other tokens and explicit stricter settings.
-    if minimum <= 4
+    let listed = configured <= 4
         && matches!(
             intended_word.as_str(),
             "am" | "an"
@@ -381,16 +382,17 @@ fn reference_evaluate_single_word(
                 | "що"
                 | "щоб"
                 | "як"
-        )
-    {
+        );
+    if listed {
         minimum = minimum.min(2);
     }
     let mut adjusted;
-    let policy = if minimum == prepared.min_word_length {
+    let policy = if minimum == configured && !listed {
         prepared.as_ref()
     } else {
         adjusted = (*prepared).clone();
         adjusted.min_word_length = minimum;
+        adjusted.defer_short_collisions = !listed;
         &adjusted
     };
     let single_word = upyr_core::WordSample::new(

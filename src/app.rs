@@ -131,9 +131,6 @@ struct App {
     processing: bool,
     paused: bool,
     auto_generation: u64,
-    /// A mid-word correction was issued; the next letter belongs to the same
-    /// word and must not start a new one in the tracker.
-    auto_word_tail: bool,
     feedback_generation: u64,
     tray_flip_generation: u64,
     #[cfg(target_os = "macos")]
@@ -323,7 +320,6 @@ pub fn run(config: Config, hotkey_override: Option<String>) -> Result<()> {
         processing: false,
         paused: false,
         auto_generation: 0,
-        auto_word_tail: false,
         feedback_generation: 0,
         tray_flip_generation: 0,
         #[cfg(target_os = "macos")]
@@ -461,7 +457,6 @@ impl App {
             self.auto_target = None;
         }
         self.auto_tracker.clear();
-        self.auto_word_tail = false;
         self.auto_generation = self.auto_generation.wrapping_add(1);
     }
 
@@ -772,7 +767,12 @@ impl App {
             Ok(ConversionProgress::Waiting) => self.conversion = Some(pending),
             Ok(ConversionProgress::Committed(outcome)) => {
                 self.finish_editing(false);
-                if matches!(outcome, SelectionOutcome::Converted { .. }) {
+                let converted = matches!(outcome, SelectionOutcome::Converted { .. });
+                if let Some(generation) = pending.automatic_generation {
+                    // After the reset above, before deferred keys replay.
+                    self.auto_tracker.correction_finished(generation, converted);
+                }
+                if converted {
                     self.undo_record = pending.take_undo();
                     self.learn_from(&pending);
                 }
@@ -785,6 +785,12 @@ impl App {
                         pending.task.retry_tracking()
                             || matches!(outcome, Some(SelectionOutcome::TextMismatch)),
                     );
+                    if let Some(generation) = pending.automatic_generation {
+                        self.auto_tracker.correction_finished(
+                            generation,
+                            matches!(outcome, Some(SelectionOutcome::Converted { .. })),
+                        );
+                    }
                     if let Some(outcome) = outcome {
                         if matches!(outcome, SelectionOutcome::Converted { .. }) {
                             self.undo_record = pending.take_undo();
@@ -1176,22 +1182,6 @@ impl App {
             self.auto_tracker.set_source_layout(layout);
         }
 
-        if self.auto_word_tail {
-            // The correction has been applied and the tracker cleared since.
-            // This key continues the corrected word unless it leaves it.
-            if AutoWordTracker::can_begin(event.key) {
-                self.auto_word_tail = false;
-                self.auto_tracker.skip_rest_of_word();
-            } else if !matches!(
-                event.key,
-                device_query::Keycode::Backspace
-                    | device_query::Keycode::LShift
-                    | device_query::Keycode::RShift
-            ) {
-                self.auto_word_tail = false;
-            }
-        }
-
         let Some(sample) = self.auto_tracker.observe(event) else {
             #[cfg(target_os = "macos")]
             self.refresh_line_break(event.key);
@@ -1231,7 +1221,10 @@ impl App {
         if let AutoDecision::Correct(correction) =
             self.auto_tracker.evaluate_current_partial(&self.config)
         {
-            self.auto_word_tail = true;
+            // Once this edit is applied, the keys that follow finish the same
+            // word; see `AutoWordTracker::correction_finished`.
+            self.auto_tracker
+                .mid_word_correction_issued(self.auto_generation);
             // Already on the application's event loop: start the hold before
             // another queued key can overtake this recognized prefix.
             #[cfg(target_os = "macos")]
@@ -1342,6 +1335,7 @@ impl App {
                 &mut on_text_committed,
             )
         };
+        let converted = matches!(result, Ok(SelectionOutcome::Converted { .. }));
         match result {
             Ok(SelectionOutcome::Converted {
                 direction,
@@ -1373,6 +1367,7 @@ impl App {
             }
         }
         self.auto_tracker.clear();
+        self.auto_tracker.correction_finished(generation, converted);
         self.auto_generation = self.auto_generation.wrapping_add(1);
         self.processing = false;
         self.set_auto_suspended(false);
