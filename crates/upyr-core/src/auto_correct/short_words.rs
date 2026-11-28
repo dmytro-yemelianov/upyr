@@ -32,25 +32,52 @@ fn collisions() -> &'static Collisions {
 /// should therefore wait for context instead of being corrected alone.
 ///
 /// Listed forms match with or without attached punctuation (`db`, `db,`,
-/// `(db)`). An English-layout form with no letter (`]]`, `];`) or with one
-/// letter followed by `,`, `.` or `;` (`f;`, `w.`) is what code looks like, even
-/// though the same keys spell `її`, `їж`, `аж` and `цю`.
+/// `(db)`). Two English-layout shapes are code rather than words, although the
+/// same keys spell `аж`, `цю`, `-де` and `-ту`: one letter followed by `,`,
+/// `.` or `;` (`f;`, `w.`), and a leading dash (`-lt`, `-ne`).
 pub(super) fn defers_alone(typed: &str, source: Language) -> bool {
     let lower = typed.to_lowercase();
-    let letters: String = lower.chars().filter(|c| c.is_alphabetic()).collect();
+    // Brackets, quotes and digits around a token say nothing about it. The
+    // keys that are Ukrainian letters stay: `nb[` is `тих`, not `nb`.
+    let core = match source {
+        Language::English => {
+            lower.trim_matches(|c: char| !c.is_ascii_alphabetic() && !"[];',.`\\".contains(c))
+        }
+        Language::Ukrainian => lower.trim_matches(|c: char| !c.is_alphabetic()),
+    };
+    // `db,` is `db` and a comma at least as plausibly as it is `виб`.
+    let without_delimiter = core.trim_end_matches([',', '.', ';']);
     let listed = match source {
         Language::English => &collisions().latin,
         Language::Ukrainian => &collisions().cyrillic,
     };
-    if listed.contains(lower.as_str()) || listed.contains(letters.as_str()) {
+    if listed.contains(core) || listed.contains(without_delimiter) {
+        return true;
+    }
+    // A short all-capitals token is an abbreviation in either script: `ШІ`
+    // (штучний інтелект) shares its keys with `IS`, as `DB` does with `ВИ`.
+    let mut cased = typed.chars().filter(|c| c.is_alphabetic());
+    if cased.clone().count() >= 2 && cased.all(char::is_uppercase) {
         return true;
     }
     source == Language::English
-        && match lower.chars().filter(char::is_ascii_alphabetic).count() {
-            0 => true,
-            1 => lower.ends_with([',', '.', ';']),
-            _ => false,
-        }
+        && (lower.starts_with('-')
+            || (without_delimiter.len() == 1
+                && without_delimiter != core
+                && without_delimiter.chars().all(|c| c.is_ascii_alphabetic())))
+}
+
+/// Whether the English reading of a short Ukrainian-layout word is a word and
+/// nothing else. Keys that are Ukrainian letters turn into punctuation in that
+/// reading; only a closing `,`, `.` or `;` and an apostrophe inside the word
+/// are believable there. `шах` is not `if[`, and `хин` is not `[by`.
+pub(super) fn is_plain_english(reading: &str) -> bool {
+    let word = reading.trim_end_matches([',', '.', ';']);
+    !word.starts_with('\'')
+        && !word.ends_with('\'')
+        && !word.contains([
+            '[', ']', '{', '}', '<', '>', '"', '`', '~', '\\', '|', ':', ',', '.', ';',
+        ])
 }
 
 #[cfg(test)]
@@ -85,22 +112,65 @@ mod tests {
         for word in ["db", "vb", "Db", "db,", "db.", "(db)"] {
             assert_eq!(replacement(&typed_en(word), &floor_two()), None, "{word}");
         }
-        // шт, ща, ше, рук typed on purpose in Ukrainian.
-        for keys in ["in", "of", "it", "her"] {
+        // шт, ща, ше, рук, руб, фею, Філ typed on purpose in Ukrainian.
+        for keys in ["in", "of", "it", "her", "he,", "at.", "Ask"] {
             assert_eq!(replacement(&typed_uk(keys), &floor_two()), None, "{keys}");
         }
     }
 
     #[test]
-    fn letter_poor_forms_are_not_corrected_alone() {
-        for word in ["]]", "][", "];", "f;", "e;", "w."] {
+    fn code_punctuation_is_not_corrected_alone() {
+        // `її`, `їж`, `аж`, `уж`, `цю` on the same keys.
+        for word in ["]]", "];", "f;", "e;", "w."] {
             assert_eq!(replacement(&typed_en(word), &floor_two()), None, "{word}");
         }
     }
 
     #[test]
+    fn shell_flags_are_not_corrected_alone() {
+        // `-де`, `-ту` on the same keys as `ls -lt` and `[ $a -ne $b ]`.
+        for word in ["-lt", "-ne"] {
+            assert_eq!(replacement(&typed_en(word), &floor_two()), None, "{word}");
+        }
+    }
+
+    #[test]
+    fn uppercase_ukrainian_abbreviations_are_not_corrected_alone() {
+        // `ШІ` (штучний інтелект) and `ГІ` share their keys with `IS` and `US`.
+        for keys in ["IS", "US", "FAR"] {
+            assert_eq!(replacement(&typed_uk(keys), &floor_two()), None, "{keys}");
+        }
+    }
+
+    #[test]
+    fn stray_punctuation_does_not_make_a_short_english_word() {
+        // `шах`, `феї`, `хин`, `шає` are not `if[`, `at]`, `[by`, `if'`.
+        for keys in ["if[", "at]", "[by", "if'"] {
+            assert_eq!(replacement(&typed_uk(keys), &floor_two()), None, "{keys}");
+        }
+        // A comma after an English word is still just a comma.
+        assert_eq!(
+            replacement(&typed_uk("if,"), &floor_two()).as_deref(),
+            Some("if, ")
+        );
+        // Contractions keep their apostrophe.
+        assert_eq!(
+            replacement(&typed_uk("i'm"), &floor_two()).as_deref(),
+            Some("i'm ")
+        );
+    }
+
+    #[test]
     fn unlisted_short_words_still_convert() {
-        for (word, expected) in [("yt", "не "), ("Yt", "Не "), ("nj", "то ")] {
+        for (word, expected) in [
+            ("yt", "не "),
+            ("Yt", "Не "),
+            ("nj", "то "),
+            ("lt", "де "),
+            // A leading punctuation key is a letter here, not code.
+            (",j", "бо "),
+            ("][", "їх "),
+        ] {
             assert_eq!(
                 replacement(&typed_en(word), &floor_two()).as_deref(),
                 Some(expected),

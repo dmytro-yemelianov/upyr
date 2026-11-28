@@ -958,7 +958,12 @@ mod tests {
                     }
                 }
                 if layout == target_layout && !buffer.is_empty() {
+                    // A two- or three-letter tail (`deca|ys`) can spell a
+                    // word of the other layout (`ні`). Callers that correct
+                    // mid-word must not judge the tail as a word at all; this
+                    // pins the floor to cover the tails the model does judge.
                     let policy = AutoCorrectPolicy {
+                        min_word_length: 4,
                         triggers: crate::triggers::builtin_triggers(),
                         ..AutoCorrectPolicy::default()
                     };

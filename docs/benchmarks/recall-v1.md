@@ -21,8 +21,9 @@ the intended word.
 ## Baseline 2026-07-18
 
 These are the original measurements; the
-[2026-11-03 update](#update-2026-11-03-wrong-corrections) below supersedes the
-default and aggressive counts.
+[2026-11-03 update](#update-2026-11-03-wrong-corrections) supersedes the
+default and aggressive counts, and the
+[2026-11-29 update](#update-2026-11-29-short-words) changes the default floor.
 
 | Profile | UK → EN | EN → UK |
 |---|---:|---:|
@@ -73,10 +74,92 @@ The remaining default-profile wrong correction, `головою` → `голов
 genuine collision: `голово` is the vocative of `голова`, so the final physical
 `.` is plausibly punctuation.
 
+## Update 2026-11-29: short words
+
+The default floor is now two letters (`min_word_length = 2`). Short words are
+decided by the exact-match dictionaries alone, which grew to 361 Ukrainian and
+415 English entries; the n-gram model neither proposes nor vetoes a correction
+of a word-level reading shorter than four letters, apart from the existing
+collision check. The proverb corpus is a poor yardstick for short words: 27 of
+its 65 two-letter entries are dialect forms and tokenisation fragments (`сь`,
+`вс`, `іі`). Two lists of common short words were added as fixtures,
+`ukrainian-short-words-v1.txt` (123 words, most frequent first) and
+`english-short-words-v1.txt` (150 words).
+
+One word followed by a space, default profile:
+
+| Words typed on the wrong layout | Before (floor 4) | After (floor 2) |
+|---|---:|---:|
+| Common Ukrainian, 2 letters | 0 / 33 | **22 / 33** (66.7%) |
+| Common Ukrainian, 3 letters | 0 / 90 | **81 / 90** (90.0%) |
+| Common English, 2 letters | 0 / 27 | **23 / 27** (85.2%) |
+| Common English, 3 letters | 0 / 123 | **120 / 123** (97.6%) |
+| Proverb corpus, 2 letters | 0 / 65 | 24 / 65 (36.9%) |
+| Proverb corpus, 3 letters | 0 / 175 | 142 / 175 (81.1%) |
+| Proverb corpus, all lengths | 909 / 1200 | **1075 / 1200** (89.6%) |
+| English corpus, all lengths | 943 / 1000 | 946 / 1000 |
+| Wrong replacements, default | 1 | 1 (`головою` → `голово.`) |
+| Wrong replacements, aggressive | 6 | 3 |
+
+The common short words that are still left as typed, and why:
+
+- **Plausible as typed, so they wait for the next word:** `ми`/`vb`, `ви`/`db`,
+  `ти`/`nb`, `зі`/`ps`, `ці`/`ws`, `ті`/`ns`, `від`/`dsl`, `все`/`dct`,
+  `всі`/`dcs`, `усі`/`ecs`, `сім`/`csv`, and `in`/`шт`, `of`/`ща`, `it`/`ше`,
+  `by`/`ин`, `her`/`рук`. They are listed in `assets/short-collisions.txt`. The
+  bounded look-ahead of `docs/context-correction.md` still corrects them
+  together with a confirming next word.
+- **Code punctuation:** `її`/`]]`, `аж`/`f;`.
+- **The typed keys are an English word:** `між`/`vs;`, `рух`/`he[`.
+- **The typed keys read as English to the model:** `ще`/`ot`, `із`/`sp`,
+  `ну`/`ye`, `усе`/`ect`, `суд`/`cel`, `eye`/`уну`. This is the existing
+  dictionary-collision check; it was left in place.
+
+Two further rules keep short tokens intact. A short all-capitals token is an
+abbreviation in either script (`ШІ` is not `IS`). The English reading of a
+Ukrainian-layout word must be a word and nothing else, apart from a closing
+`,`, `.` or `;` (`шах` is not `if[`). A known whole word also keeps its final
+punctuation-key letter: `oj,` is `щоб`, not `що,`.
+
+### Tokens typed on purpose
+
+`short_tokens_typed_on_purpose_are_never_rewritten` replays 319 Latin and 41
+Cyrillic tokens (abbreviations, commands, units, code punctuation,
+colloquial forms), every short word of the fixtures and both dictionaries, each
+as written, in Title case and in upper case, with and without the built-in
+triggers. None is rewritten.
+
+An optional check weights every two- and three-letter token of the pinned
+English and Ukrainian Wikipedia corpora by how often it occurs:
+
+```sh
+python3 tools/generate_clean_holdout.py \
+  --short-tokens-output .cache/upyr-benchmarks/short-tokens-wikipedia-v1.tsv
+UPYR_SHORT_TOKENS=$PWD/.cache/upyr-benchmarks/short-tokens-wikipedia-v1.tsv \
+  cargo test -p upyr-core short_tokens_external_wikipedia_holdout -- --ignored --nocapture
+```
+
+| Typed on purpose | Occurrences | Rewritten |
+|---|---:|---:|
+| English short tokens | 694,227 | 5 (0.0007%): `Lt` → `Де` |
+| Ukrainian short tokens | 199,348 | 12 (0.0060%): `Гі` → `Us`, `еру` → `the`, `Руж` → `He;` |
+
+The test fails above one rewritten occurrence in ten thousand per language.
+The 20,000-word clean holdout, the Wikipedia prefix holdout and the native
+context pairs remain at zero false corrections with the new default.
+
 ## Floors
 
-`recall_v1_baseline_floor` enforces: UK → EN default ≥ 70%, EN → UK default ≥ 90%,
-triggers never reduce recall, aggressive strictly beats the default in both
-directions, and wrong corrections stay at or below the 2026-11-03 counts above
-(UK → EN default ≤ 1, aggressive ≤ 6; EN → UK 0). These guard against regressions while the recall-raising work
-(dictionary, default tuning) proceeds.
+`recall_v1_baseline_floor` enforces, for the default profile:
+
+- common Ukrainian short words: 2 letters ≥ 65%, 3 letters ≥ 85%;
+- common English short words: 2 letters ≥ 80%, 3 letters ≥ 95%;
+- proverb corpus: 2 letters ≥ 35%, 3 letters ≥ 80%, all lengths ≥ 88%;
+- English corpus ≥ 90%;
+- wrong replacements: UK → EN ≤ 1, EN → UK 0, aggressive ≤ 3;
+- triggers never reduce recall, and the aggressive profile strictly beats the
+  default in both directions.
+
+The two-letter floors are below the 80% first aimed for. Raising them would
+mean correcting forms that are plausible as typed; those abstentions are the
+design, not a gap in the lists.

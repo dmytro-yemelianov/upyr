@@ -3,5 +3,5 @@
 # evidence. The next-word context check ignores this list, so a confirming
 # neighbour can still fix it (`nj vb ` -> `то ми `). Real words that collide
 # across layouts belong here rather than in the dictionaries.
-latin db vb nb ps ws ns nt lt ne sp dsl dct dcs ecs
-cyrillic шт ща ше рук
+latin db vb nb ps ws ns jq ]] ]; dsl dct dcs ecs csv
+cyrillic шт ща ше рук руб фею філ ин

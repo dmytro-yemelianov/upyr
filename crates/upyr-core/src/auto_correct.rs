@@ -78,7 +78,7 @@ impl Default for AutoCorrectPolicy {
     fn default() -> Self {
         Self {
             sensitivity: Sensitivity::Conservative,
-            min_word_length: 4,
+            min_word_length: 2,
             exceptions: Vec::new(),
             triggers: Vec::new(),
             defer_short_collisions: true,
@@ -669,9 +669,11 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
         && advantage < base_required_advantage;
     // Evidence about this word alone cannot tell `db` from `ви` or `]]` from
     // `її`; such forms wait for context (`model_match`, the bigram look-ahead).
-    let word_evidence_allowed = !(policy.defer_short_collisions
-        && current_word_length <= 3
-        && short_words::defers_alone(candidates.source_word(), candidates.source_language));
+    let word_evidence_allowed = !(current_word_length <= 3
+        && ((policy.defer_short_collisions
+            && short_words::defers_alone(candidates.source_word(), candidates.source_language))
+            || (matches!(candidates.target_language, Language::English)
+                && !short_words::is_plain_english(candidates.target_word()))));
     let dictionary_match = word_evidence_allowed
         && current_word_length >= policy.min_word_length
         && target_known
@@ -682,9 +684,12 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
         && target_model.grams >= 3
         && target_model.coverage >= minimum_coverage
         && advantage >= required_advantage;
+    // The n-gram model cannot judge two or three letters, whatever the floor:
+    // short words are decided by the dictionaries alone (`Pdf` is not `Зва`).
+    let model_word_floor = policy.min_word_length.max(4);
     let physical_letter_model_match = word_evidence_allowed
         && !source_known
-        && current_word_length >= policy.min_word_length
+        && current_word_length >= model_word_floor
         && physical_letter_target
         && target_model.grams >= 3
         && target_model.coverage >= minimum_coverage
@@ -694,7 +699,7 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
     let target_name_model = name_evidence.target;
     let proper_name_model_match = word_evidence_allowed
         && !source_known
-        && current_word_length >= policy.min_word_length
+        && current_word_length >= model_word_floor
         && is_title_case_word(candidates.target_word())
         && target_name_model.grams >= 3
         && target_name_model.coverage >= minimum_coverage.min(0.22)

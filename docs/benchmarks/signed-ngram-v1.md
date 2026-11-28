@@ -26,9 +26,9 @@ cargo test -p upyr-core signed_ngram_v1_boundary_replay -- --nocapture
 | Metric | Result |
 |---|---:|
 | Materialized boundary cases | 191 |
-| Expected corrections | 90 |
-| Exact corrections | 90 |
-| Expected keeps | 101 |
+| Expected corrections | 97 |
+| Exact corrections | 97 |
+| Expected keeps | 94 |
 | False corrections | 0 |
 | Wrong replacement/span/direction | 0 |
 | Precision | 1.000 |
@@ -36,25 +36,33 @@ cargo test -p upyr-core signed_ngram_v1_boundary_replay -- --nocapture
 
 | Slice | Exact / positive | False / negative |
 |---|---:|---:|
-| English → Ukrainian | 41 / 41 | 0 / 0 |
-| Ukrainian → English | 49 / 49 | 0 / 0 |
-| Calibration | 21 / 21 | 0 / 23 |
-| Evaluation | 52 / 52 | 0 / 64 |
+| English → Ukrainian | 44 / 44 | 0 / 0 |
+| Ukrainian → English | 53 / 53 | 0 / 0 |
+| Calibration | 23 / 23 | 0 / 21 |
+| Evaluation | 57 / 57 | 0 / 59 |
 | User regression | 17 / 17 | 0 / 14 |
 
 | Category | Exact / positive | False / negative |
 |---|---:|---:|
 | Native English | 0 / 0 | 0 / 20 |
 | Native Ukrainian | 0 / 0 | 0 / 28 |
-| Wrong English → Ukrainian | 24 / 24 | 0 / 0 |
-| Wrong Ukrainian → English | 20 / 20 | 0 / 0 |
+| Wrong English → Ukrainian | 27 / 27 | 0 / 0 |
+| Wrong Ukrainian → English | 24 / 24 | 0 / 0 |
 | Proper names | 8 / 8 | 0 / 8 |
 | Punctuation / physical mapping | 13 / 13 | 0 / 7 |
 | Technical native | 0 / 0 | 0 / 25 |
 | Technical wrong-layout context | 14 / 14 | 0 / 0 |
 | Contextual phrases | 10 / 10 | 0 / 0 |
-| Intentional short-word abstention | 0 / 0 | 0 / 12 |
+| Intentional short-word abstention | 0 / 0 | 0 / 5 |
 | Reported regressions | 1 / 1 | 0 / 1 |
+
+Since the short-word update of 2026-11-29 the default floor is two letters.
+Seven cases that the corpus used to label as intentional abstentions (`wt` →
+`це`, `dsy` → `він`, `yf` → `на`, and `is`, `to`, `we`, `my` typed on the
+Ukrainian layout) are now expected corrections; the table above shows the
+relabelled corpus. The five that remain abstentions are single letters and
+forms that are plausible as typed (`vb`, `nb`, `шт`). Before the update the same
+corpus read 90 expected corrections and 101 expected keeps.
 
 Lexical groups stay in one split, so native and wrong-layout variants cannot
 leak across calibration and evaluation. User-reported cases remain in the
