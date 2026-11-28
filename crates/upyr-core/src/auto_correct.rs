@@ -558,18 +558,17 @@ fn decide<S: CandidateScorer + ?Sized>(
     );
     if let Some(preserved) = Candidates::preserving_terminal_delimiter(sample, candidates, mapping)
     {
-        // Do not turn a known whole word's last letter into punctuation just
-        // because its shorter stem also looks plausible to the language model.
+        // Do not turn a known whole word's last letter into punctuation, even
+        // when its shorter stem is a word too: `oj,` is `щоб`, not `що,`.
         let preserved_word_known = known(
             preserved.target_language,
             &normalize_word(preserved.target_word()),
         );
-        if (!full_word_known || preserved_word_known)
+        if !full_word_known
             && terminal_delimiter_is_likely(&preserved, policy, scorer)
             && delimiter_reads_better_than_final_letter(
                 candidates,
                 &preserved,
-                full_word_known,
                 preserved_word_known,
                 scorer,
             )
@@ -1426,15 +1425,15 @@ fn terminal_delimiter_is_likely<S: CandidateScorer + ?Sized>(
 /// A final physical `,` or `.` is either punctuation or the Ukrainian `б`/`ю`.
 /// Plausibility of the shorter stem is not enough: keep the key as punctuation
 /// only when the stem reads at least as naturally as the whole word
-/// (`Ольга,` over `Ольгаб`, but `роблю` over `робл.`).
+/// (`Ольга,` over `Ольгаб`, but `роблю` over `робл.`). The caller has already
+/// ruled out a whole word that is itself in the dictionary.
 fn delimiter_reads_better_than_final_letter<S: CandidateScorer + ?Sized>(
     full: &Candidates,
     preserved: &Candidates,
-    full_word_known: bool,
     preserved_word_known: bool,
     scorer: &S,
 ) -> bool {
-    if preserved_word_known && !full_word_known {
+    if preserved_word_known {
         return true;
     }
     let word_coverage = |candidates: &Candidates| {
@@ -1572,6 +1571,29 @@ mod tests {
 
     fn evaluate(sample: &WordSample, policy: &AutoCorrectPolicy) -> AutoDecision {
         super::evaluate(sample, policy, None)
+    }
+
+    #[test]
+    fn known_whole_word_wins_over_stem_plus_punctuation() {
+        let policy = AutoCorrectPolicy {
+            min_word_length: 2,
+            ..AutoCorrectPolicy::default()
+        };
+        for (typed, expected) in [
+            // `щоб`, not `що,`: both are words, and the whole one was typed.
+            ("oj,", "щоб "),
+            // `такб` is not a word, so the comma stays a comma.
+            ("nfr,", "так, "),
+            ("Jkmuf,", "Ольга, "),
+        ] {
+            let sample = WordSample::new(typed, format!("{typed} "), InputLayout::English);
+            match evaluate(&sample, &policy) {
+                AutoDecision::Correct(correction) => {
+                    assert_eq!(correction.replacement, expected, "{typed}")
+                }
+                decision => panic!("{typed} should be corrected, got {decision:?}"),
+            }
+        }
     }
 
     fn sample(physical_word: &str, source_layout: InputLayout) -> WordSample {
