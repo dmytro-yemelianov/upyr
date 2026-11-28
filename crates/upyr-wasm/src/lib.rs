@@ -265,6 +265,7 @@ impl SessionEngine {
                 min_word_length: options.min_word_length,
                 exceptions: options.exceptions,
                 triggers: upyr_core::builtin_triggers(),
+                defer_short_collisions: true,
             },
             mode: options.mode,
             source_layout: options.source_layout,

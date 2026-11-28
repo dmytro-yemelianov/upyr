@@ -1006,6 +1006,7 @@ fn build_correction_policy(config: &Config) -> upyr_core::AutoCorrectPolicy {
             .filter_map(|rule| upyr_core::parse_trigger(rule).ok().flatten())
             .chain(upyr_core::builtin_triggers())
             .collect(),
+        defer_short_collisions: true,
     }
 }
 

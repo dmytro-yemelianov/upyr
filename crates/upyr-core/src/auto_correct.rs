@@ -30,6 +30,7 @@ mod partial_word;
 #[cfg(test)]
 mod prefix_trim_tests;
 mod score_state;
+mod short_words;
 mod token_cache;
 pub use contextual::{contextual_edit_is_bounded, evaluate_context, has_pending_context};
 mod prefix_lexicon;
@@ -66,6 +67,11 @@ pub struct AutoCorrectPolicy {
     /// statistical behavior is unchanged; production wires in
     /// [`crate::triggers::builtin_triggers`] plus any user rules.
     pub triggers: Vec<Trigger>,
+    /// Leave a lone short word alone when its typed form is plausible by
+    /// itself (`db`, `шт`, `]]`); only next-word context may then fix it.
+    /// Callers that judge a hand-picked word with no later context, such as
+    /// the desktop terminal and Enter paths, switch this off for that word.
+    pub defer_short_collisions: bool,
 }
 
 impl Default for AutoCorrectPolicy {
@@ -75,6 +81,7 @@ impl Default for AutoCorrectPolicy {
             min_word_length: 4,
             exceptions: Vec::new(),
             triggers: Vec::new(),
+            defer_short_collisions: true,
         }
     }
 }
@@ -661,7 +668,13 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
         && source_model.coverage >= minimum_coverage
         && target_model.coverage >= minimum_coverage
         && advantage < base_required_advantage;
-    let dictionary_match = current_word_length >= policy.min_word_length
+    // Evidence about this word alone cannot tell `db` from `ви` or `]]` from
+    // `її`; such forms wait for context (`model_match`, the bigram look-ahead).
+    let word_evidence_allowed = !(policy.defer_short_collisions
+        && current_word_length <= 3
+        && short_words::defers_alone(candidates.source_word(), candidates.source_language));
+    let dictionary_match = word_evidence_allowed
+        && current_word_length >= policy.min_word_length
         && target_known
         && !source_known
         && !dictionary_collision;
@@ -670,7 +683,8 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
         && target_model.grams >= 3
         && target_model.coverage >= minimum_coverage
         && advantage >= required_advantage;
-    let physical_letter_model_match = !source_known
+    let physical_letter_model_match = word_evidence_allowed
+        && !source_known
         && current_word_length >= policy.min_word_length
         && physical_letter_target
         && target_model.grams >= 3
@@ -679,7 +693,8 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
     let name_evidence = scorer.compare(candidates.text_pair(&source_word, &target_word));
     let source_name_model = name_evidence.source;
     let target_name_model = name_evidence.target;
-    let proper_name_model_match = !source_known
+    let proper_name_model_match = word_evidence_allowed
+        && !source_known
         && current_word_length >= policy.min_word_length
         && is_title_case_word(candidates.target_word())
         && target_name_model.grams >= 3

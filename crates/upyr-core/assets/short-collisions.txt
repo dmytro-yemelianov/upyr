@@ -1,0 +1,7 @@
+# Short typed forms that are plausible exactly as typed (one to three letters).
+# A lone word whose typed form is listed here is never corrected by word-level
+# evidence. The next-word context check ignores this list, so a confirming
+# neighbour can still fix it (`nj vb ` -> `то ми `). Real words that collide
+# across layouts belong here rather than in the dictionaries.
+latin db vb nb ps ws ns nt lt ne sp dsl dct dcs ecs
+cyrillic шт ща ше рук
