@@ -70,7 +70,11 @@ mod tests {
         draft.apply(SettingsAction::Minimum("6".into())).unwrap();
         assert!(save(&mut draft, &store).is_err());
         assert!(draft.dirty());
-        assert_eq!(store.config.borrow().auto_correct_min_word_length, 4);
+        // The failed save left the stored default untouched.
+        assert_eq!(
+            store.config.borrow().auto_correct_min_word_length,
+            Config::default().auto_correct_min_word_length
+        );
         store.fail_read.set(true);
         store.fail_write.set(false);
         assert!(save(&mut draft, &store).is_err());

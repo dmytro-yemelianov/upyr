@@ -25,7 +25,26 @@ change between minor releases while the version is below 1.0.
   account token or device identifier is sent. Text processing and WASM remain
   offline. The privacy guard permits this client only in its settings module.
 
+### Changed
+
+- Automatic correction now handles lone words of two and three letters:
+  `yt ` becomes `не `, `ещ ` becomes `to `. The default **Minimum word length**
+  drops from 4 to 2, and a stored value of 4 is migrated to 2 because it was
+  the previous default; any other stored value is kept. Set it back to 4 to
+  restore the earlier behaviour.
+- Short forms that are plausible exactly as typed are left alone unless the
+  next word confirms a correction: tokens such as `db`, `vb`, `ps` and `шт`,
+  code punctuation (`]]`, `f;`), shell flags (`-lt`) and short all-capitals
+  abbreviations (`ШІ`). Short words are decided by the built-in word lists
+  only; the language model no longer corrects a single word shorter than four
+  letters at any setting.
+- `oj,` is read as `щоб`, not `що,`: a known whole word keeps its final
+  punctuation-key letter.
+
 ### Fixed
+
+- After a correction in the middle of a word, the rest of that word is no
+  longer judged as a separate word.
 
 - macOS application rules also follow keyboard focus in nonactivating panels.
   `upyr doctor` reports Secure Input separately from Accessibility permission.

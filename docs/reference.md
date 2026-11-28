@@ -197,8 +197,23 @@ tracking for the next word, and preserves anything copied meanwhile.
 Automatic correction uses AppKit's main-thread global event monitor and the
 event's rendered characters, avoiding background Carbon layout queries.
 
+Finished words of two and three letters are decided by the built-in word
+lists alone, because the language model needs longer text. A short word typed
+alone on the wrong layout is corrected at Space when the result is a common
+word: `yt ` becomes `не `, `ещ ` becomes `to `. The default shortest corrected
+word is two letters; set **Minimum word length** to 4 to restore the earlier
+behaviour, or higher to switch every short-word rule off. Correction during a
+word still starts at four letters.
+
+Some short forms are left exactly as typed, because they are plausible on
+their own: listed tokens such as `db`, `vb`, `ps` or `шт`, code punctuation
+(`]]`, `f;`), shell flags (`-lt`), short all-capitals abbreviations in either
+script (`ШІ`, `DB`), and Ukrainian words whose English reading would carry stray
+punctuation (`шах` is not `if[`). A confirming next word can still correct
+them, as described below.
+
 The finished-word trigger layer covers high-certainty words that the statistical
-policy deliberately skips, especially short words. These Upyr rules support
+policy deliberately skips. These Upyr rules support
 exact physical-key matches and leading/trailing `*` patterns (`word*`, `*word`,
 `*word*`). They are separate from the imported early-trigger table.
 
@@ -346,7 +361,7 @@ appears when typed on the Ukrainian layout (Cyrillic patterns default to the
 Ukrainian layout). `upyr doctor` reports how many rules are active, and an
 invalid rule is reported by name when the file is loaded.
 
-The versioned TOML schema currently uses `config_version = 12`. Older supported schemas migrate in memory; configurations from a newer unsupported schema are rejected rather than guessed. Migration preserves existing sound choices and adds `undo_hotkey = "CmdOrCtrl+Alt+Z"` (with a fallback if a conversion shortcut already uses it) and `sounds.headphone_volume_percent = 12`. See the generated default file after `upyr init` for every option and its current value.
+The versioned TOML schema currently uses `config_version = 13`. Older supported schemas migrate in memory; configurations from a newer unsupported schema are rejected rather than guessed. Migration preserves existing sound choices and adds `undo_hotkey = "CmdOrCtrl+Alt+Z"` (with a fallback if a conversion shortcut already uses it) and `sounds.headphone_volume_percent = 12`. See the generated default file after `upyr init` for every option and its current value.
 
 On macOS, **Feedback → Headphone limit** controls a separate ceiling for Upyr's
 sounds (0–30%, initially 12%). Speakers keep the existing master volume;
@@ -459,8 +474,10 @@ scale and glow. Style changes update the preview before saving; Preview Flag
 shows the selected layout on screen without changing the keyboard layout.
 
 The terminal policy scores the last word independently, recognizes English
-contractions, and permits common two- and three-letter words in both languages
-under the default minimum length. A custom minimum above four remains enforced.
+contractions, and corrects its own list of common two- and three-letter words
+in both languages while the minimum is four or lower, even when the typed form
+is plausible by itself (`nb` → `ти`): nothing follows there to confirm it. A
+custom minimum above four remains enforced.
 English punctuation keys that produce Ukrainian letters are accepted in the
 tracked source (`lj,ht` → `добре`, `[jnskjcz` → `хотілося`).
 Terminal guards use application/window identity and native input counters without

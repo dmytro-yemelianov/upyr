@@ -131,6 +131,9 @@ struct App {
     processing: bool,
     paused: bool,
     auto_generation: u64,
+    /// A mid-word correction was issued; the next letter belongs to the same
+    /// word and must not start a new one in the tracker.
+    auto_word_tail: bool,
     feedback_generation: u64,
     tray_flip_generation: u64,
     #[cfg(target_os = "macos")]
@@ -320,6 +323,7 @@ pub fn run(config: Config, hotkey_override: Option<String>) -> Result<()> {
         processing: false,
         paused: false,
         auto_generation: 0,
+        auto_word_tail: false,
         feedback_generation: 0,
         tray_flip_generation: 0,
         #[cfg(target_os = "macos")]
@@ -457,6 +461,7 @@ impl App {
             self.auto_target = None;
         }
         self.auto_tracker.clear();
+        self.auto_word_tail = false;
         self.auto_generation = self.auto_generation.wrapping_add(1);
     }
 
@@ -1171,6 +1176,22 @@ impl App {
             self.auto_tracker.set_source_layout(layout);
         }
 
+        if self.auto_word_tail {
+            // The correction has been applied and the tracker cleared since.
+            // This key continues the corrected word unless it leaves it.
+            if AutoWordTracker::can_begin(event.key) {
+                self.auto_word_tail = false;
+                self.auto_tracker.skip_rest_of_word();
+            } else if !matches!(
+                event.key,
+                device_query::Keycode::Backspace
+                    | device_query::Keycode::LShift
+                    | device_query::Keycode::RShift
+            ) {
+                self.auto_word_tail = false;
+            }
+        }
+
         let Some(sample) = self.auto_tracker.observe(event) else {
             #[cfg(target_os = "macos")]
             self.refresh_line_break(event.key);
@@ -1210,6 +1231,7 @@ impl App {
         if let AutoDecision::Correct(correction) =
             self.auto_tracker.evaluate_current_partial(&self.config)
         {
+            self.auto_word_tail = true;
             // Already on the application's event loop: start the hold before
             // another queued key can overtake this recognized prefix.
             #[cfg(target_os = "macos")]
