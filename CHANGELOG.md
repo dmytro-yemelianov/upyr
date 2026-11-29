@@ -25,7 +25,31 @@ change between minor releases while the version is below 1.0.
   account token or device identifier is sent. Text processing and WASM remain
   offline. The privacy guard permits this client only in its settings module.
 
+### Changed
+
+- Automatic correction now handles lone words of two and three letters:
+  `yt ` becomes `не `, `ещ ` becomes `to `. The default **Minimum word length**
+  drops from 4 to 2, and a stored value of 4 is migrated to 2 because it was
+  the previous default; any other stored value is kept. Choose 4 in Settings to
+  restore the earlier behaviour.
+- Short forms that are plausible exactly as typed are left alone unless the
+  next word confirms a correction: tokens such as `db`, `vb`, `ps` and `шт`,
+  code punctuation (`]]`, `};`, `f;`), shell flags (`-lt`) and short
+  all-capitals abbreviations (`ШІ`).
+- Short words are decided by the built-in word lists only. The language model
+  no longer corrects a single word shorter than four letters at any minimum or
+  sensitivity. With a minimum of 2 or 3 it used to, most broadly with
+  Aggressive sensitivity, where tokens such as `pdf` were rewritten.
+- In terminals and before Enter, words outside the built-in short-word list
+  need four letters whatever the minimum. With an explicit minimum of 2 or 3
+  they used to follow that minimum.
+- `oj,` is read as `щоб`, not `що,`: a known whole word keeps its final
+  punctuation-key letter.
+
 ### Fixed
+
+- After a correction in the middle of a word, the rest of that word is no
+  longer judged as a separate word.
 
 - Windows: automatic correction works in Windows 11 Notepad. The key listener
   no longer attaches to the foreground window's input queue, which made

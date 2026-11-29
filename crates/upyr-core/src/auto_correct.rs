@@ -30,6 +30,7 @@ mod partial_word;
 #[cfg(test)]
 mod prefix_trim_tests;
 mod score_state;
+mod short_words;
 mod token_cache;
 pub use contextual::{contextual_edit_is_bounded, evaluate_context, has_pending_context};
 mod prefix_lexicon;
@@ -66,15 +67,21 @@ pub struct AutoCorrectPolicy {
     /// statistical behavior is unchanged; production wires in
     /// [`crate::triggers::builtin_triggers`] plus any user rules.
     pub triggers: Vec<Trigger>,
+    /// Leave a lone short word alone when its typed form is plausible by
+    /// itself (`db`, `шт`, `]]`); only next-word context may then fix it.
+    /// Callers that judge a hand-picked word with no later context, such as
+    /// the desktop terminal and Enter paths, switch this off for that word.
+    pub defer_short_collisions: bool,
 }
 
 impl Default for AutoCorrectPolicy {
     fn default() -> Self {
         Self {
             sensitivity: Sensitivity::Conservative,
-            min_word_length: 4,
+            min_word_length: 2,
             exceptions: Vec::new(),
             triggers: Vec::new(),
+            defer_short_collisions: true,
         }
     }
 }
@@ -551,18 +558,17 @@ fn decide<S: CandidateScorer + ?Sized>(
     );
     if let Some(preserved) = Candidates::preserving_terminal_delimiter(sample, candidates, mapping)
     {
-        // Do not turn a known whole word's last letter into punctuation just
-        // because its shorter stem also looks plausible to the language model.
+        // Do not turn a known whole word's last letter into punctuation, even
+        // when its shorter stem is a word too: `oj,` is `щоб`, not `що,`.
         let preserved_word_known = known(
             preserved.target_language,
             &normalize_word(preserved.target_word()),
         );
-        if (!full_word_known || preserved_word_known)
+        if !full_word_known
             && terminal_delimiter_is_likely(&preserved, policy, scorer)
             && delimiter_reads_better_than_final_letter(
                 candidates,
                 &preserved,
-                full_word_known,
                 preserved_word_known,
                 scorer,
             )
@@ -661,17 +667,30 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
         && source_model.coverage >= minimum_coverage
         && target_model.coverage >= minimum_coverage
         && advantage < base_required_advantage;
-    let dictionary_match = current_word_length >= policy.min_word_length
+    // Evidence about this word alone cannot tell `db` from `ви` or `]]` from
+    // `її`; such forms wait for context (`model_match`, the bigram look-ahead).
+    let word_evidence_allowed = !(current_word_length <= 3
+        && ((policy.defer_short_collisions
+            && short_words::defers_alone(candidates.source_word(), candidates.source_language))
+            || (matches!(candidates.target_language, Language::English)
+                && !short_words::is_plain_english(candidates.target_word()))));
+    let dictionary_match = word_evidence_allowed
+        && current_word_length >= policy.min_word_length
         && target_known
         && !source_known
         && !dictionary_collision;
+    // The n-gram model cannot judge two or three letters, whatever the floor
+    // or the sensitivity: short words are decided by the dictionaries alone
+    // (`pdf` is not `зва`, `Svg` is not `Імп`).
+    let model_word_floor = policy.min_word_length.max(4);
     let model_match = !source_known
-        && context_characters >= minimum_characters.max(policy.min_word_length)
+        && context_characters >= minimum_characters.max(model_word_floor)
         && target_model.grams >= 3
         && target_model.coverage >= minimum_coverage
         && advantage >= required_advantage;
-    let physical_letter_model_match = !source_known
-        && current_word_length >= policy.min_word_length
+    let physical_letter_model_match = word_evidence_allowed
+        && !source_known
+        && current_word_length >= model_word_floor
         && physical_letter_target
         && target_model.grams >= 3
         && target_model.coverage >= minimum_coverage
@@ -679,8 +698,9 @@ fn evaluate_candidates<S: CandidateScorer + ?Sized>(
     let name_evidence = scorer.compare(candidates.text_pair(&source_word, &target_word));
     let source_name_model = name_evidence.source;
     let target_name_model = name_evidence.target;
-    let proper_name_model_match = !source_known
-        && current_word_length >= policy.min_word_length
+    let proper_name_model_match = word_evidence_allowed
+        && !source_known
+        && current_word_length >= model_word_floor
         && is_title_case_word(candidates.target_word())
         && target_name_model.grams >= 3
         && target_name_model.coverage >= minimum_coverage.min(0.22)
@@ -1411,15 +1431,15 @@ fn terminal_delimiter_is_likely<S: CandidateScorer + ?Sized>(
 /// A final physical `,` or `.` is either punctuation or the Ukrainian `б`/`ю`.
 /// Plausibility of the shorter stem is not enough: keep the key as punctuation
 /// only when the stem reads at least as naturally as the whole word
-/// (`Ольга,` over `Ольгаб`, but `роблю` over `робл.`).
+/// (`Ольга,` over `Ольгаб`, but `роблю` over `робл.`). The caller has already
+/// ruled out a whole word that is itself in the dictionary.
 fn delimiter_reads_better_than_final_letter<S: CandidateScorer + ?Sized>(
     full: &Candidates,
     preserved: &Candidates,
-    full_word_known: bool,
     preserved_word_known: bool,
     scorer: &S,
 ) -> bool {
-    if preserved_word_known && !full_word_known {
+    if preserved_word_known {
         return true;
     }
     let word_coverage = |candidates: &Candidates| {
@@ -1557,6 +1577,32 @@ mod tests {
 
     fn evaluate(sample: &WordSample, policy: &AutoCorrectPolicy) -> AutoDecision {
         super::evaluate(sample, policy, None)
+    }
+
+    #[test]
+    fn known_whole_word_wins_over_stem_plus_punctuation() {
+        let policy = AutoCorrectPolicy {
+            min_word_length: 2,
+            ..AutoCorrectPolicy::default()
+        };
+        for (typed, expected) in [
+            // `щоб`, not `що,`: both are words, and the whole one was typed.
+            ("oj,", "щоб "),
+            ("nj.", "тою "),
+            ("ys;", "ніж "),
+            ("yt.", "нею "),
+            // `такб` is not a word, so the comma stays a comma.
+            ("nfr,", "так, "),
+            ("Jkmuf,", "Ольга, "),
+        ] {
+            let sample = WordSample::new(typed, format!("{typed} "), InputLayout::English);
+            match evaluate(&sample, &policy) {
+                AutoDecision::Correct(correction) => {
+                    assert_eq!(correction.replacement, expected, "{typed}")
+                }
+                decision => panic!("{typed} should be corrected, got {decision:?}"),
+            }
+        }
     }
 
     fn sample(physical_word: &str, source_layout: InputLayout) -> WordSample {

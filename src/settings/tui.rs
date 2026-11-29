@@ -311,7 +311,11 @@ mod tests {
             )
             .is_err()
         );
-        assert_eq!(store.0.borrow().auto_correct_min_word_length, 4);
+        // The failed save left the stored default untouched.
+        assert_eq!(
+            store.0.borrow().auto_correct_min_word_length,
+            Config::default().auto_correct_min_word_length
+        );
         assert!(parse("remove 0").is_err());
         assert!(parse("save unexpected").is_err());
     }

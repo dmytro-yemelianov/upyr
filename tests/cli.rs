@@ -53,7 +53,7 @@ fn init_and_doctor_report_current_configuration() {
     assert!(initialized.status.success());
 
     let source = fs::read_to_string(&config).expect("read initialized config");
-    assert!(source.contains("config_version = 12"));
+    assert!(source.contains("config_version = 13"));
     assert!(source.contains("[globe_switch]"));
     assert!(source.contains("[sounds]"));
     assert!(source.contains("volume_percent = 65"));
@@ -66,7 +66,7 @@ fn init_and_doctor_report_current_configuration() {
         .expect("run doctor");
     assert!(doctor.status.success());
     let report = String::from_utf8(doctor.stdout).unwrap();
-    assert!(report.contains("Config schema: 12"));
+    assert!(report.contains("Config schema: 13"));
     assert!(report.contains("Modifier gesture: Disabled"));
     #[cfg(target_os = "macos")]
     assert!(report.contains("Accessibility access: "));
