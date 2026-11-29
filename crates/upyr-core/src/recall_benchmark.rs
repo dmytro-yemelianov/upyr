@@ -28,7 +28,7 @@ const ENGLISH_SHORT: &str = include_str!("../fixtures/recall/english-short-words
 const CLEAN_LATIN: &str = include_str!("../fixtures/recall/clean-latin-tokens-v1.txt");
 const CLEAN_CYRILLIC: &str = include_str!("../fixtures/recall/clean-cyrillic-tokens-v1.txt");
 /// Wrong replacements tolerated from the aggressive profile at floor two.
-const AGGRESSIVE_WRONG_CEILING: usize = 3;
+const AGGRESSIVE_WRONG_CEILING: usize = 2;
 
 fn norm(s: &str) -> String {
     s.chars()

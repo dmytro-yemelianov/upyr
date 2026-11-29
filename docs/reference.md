@@ -207,9 +207,10 @@ word still starts at four letters.
 
 Some short forms are left exactly as typed, because they are plausible on
 their own: listed tokens such as `db`, `vb`, `ps` or `шт`, code punctuation
-(`]]`, `f;`), shell flags (`-lt`), short all-capitals abbreviations in either
-script (`ШІ`, `DB`), and Ukrainian words whose English reading would carry stray
-punctuation (`шах` is not `if[`). A confirming next word can still correct
+(`]]`, `};`, `f;`), shell flags (`-lt`), short all-capitals abbreviations in
+either script (`ШІ`, `DB`), and Ukrainian words whose English reading would
+carry stray punctuation (`шах` is not `if[`). The language model takes no part
+in judging a word shorter than four letters, at any sensitivity. A confirming next word can still correct
 them, as described below.
 
 The finished-word trigger layer covers high-certainty words that the statistical
@@ -476,8 +477,10 @@ shows the selected layout on screen without changing the keyboard layout.
 The terminal policy scores the last word independently, recognizes English
 contractions, and corrects its own list of common two- and three-letter words
 in both languages while the minimum is four or lower, even when the typed form
-is plausible by itself (`nb` → `ти`): nothing follows there to confirm it. A
-custom minimum above four remains enforced.
+is plausible by itself (`nb` → `ти`): nothing follows there to confirm it.
+Every other word needs four letters in a terminal, whatever the minimum,
+because short Latin tokens are what a command line is made of. A custom
+minimum above four remains enforced.
 English punctuation keys that produce Ukrainian letters are accepted in the
 tracked source (`lj,ht` → `добре`, `[jnskjcz` → `хотілося`).
 Terminal guards use application/window identity and native input counters without
