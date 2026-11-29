@@ -6,6 +6,14 @@ word ends. `nj vb ` becomes `то ми `; both `Ш рфму ` and `Ш have ` bec
 Enter path can also correct the completed pair before submission. Terminal
 mode requires a trailing Space and never synthesizes Enter.
 
+Since the default shortest corrected word became two letters, most common
+short words are corrected alone at their own Space, before any next word is
+typed. The look-ahead matters for the forms that deliberately wait: tokens
+that are plausible as typed (`vb`, `db`, `ps`, `шт`), and words the dictionary
+check declines by itself. The collision list in
+`assets/short-collisions.txt` is not consulted here, so a confirming
+neighbour still corrects them.
+
 The existing physical-key buffer retains the unresolved tail across a layout
 change between words, including Globe switching. Actual visible layout runs,
 not one assumed layout for the entire sentence, supply the candidates. Early

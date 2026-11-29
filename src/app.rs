@@ -767,7 +767,12 @@ impl App {
             Ok(ConversionProgress::Waiting) => self.conversion = Some(pending),
             Ok(ConversionProgress::Committed(outcome)) => {
                 self.finish_editing(false);
-                if matches!(outcome, SelectionOutcome::Converted { .. }) {
+                let converted = matches!(outcome, SelectionOutcome::Converted { .. });
+                if let Some(generation) = pending.automatic_generation {
+                    // After the reset above, before deferred keys replay.
+                    self.auto_tracker.correction_finished(generation, converted);
+                }
+                if converted {
                     self.undo_record = pending.take_undo();
                     self.learn_from(&pending);
                 }
@@ -780,6 +785,12 @@ impl App {
                         pending.task.retry_tracking()
                             || matches!(outcome, Some(SelectionOutcome::TextMismatch)),
                     );
+                    if let Some(generation) = pending.automatic_generation {
+                        self.auto_tracker.correction_finished(
+                            generation,
+                            matches!(outcome, Some(SelectionOutcome::Converted { .. })),
+                        );
+                    }
                     if let Some(outcome) = outcome {
                         if matches!(outcome, SelectionOutcome::Converted { .. }) {
                             self.undo_record = pending.take_undo();
@@ -1210,6 +1221,10 @@ impl App {
         if let AutoDecision::Correct(correction) =
             self.auto_tracker.evaluate_current_partial(&self.config)
         {
+            // Once this edit is applied, the keys that follow finish the same
+            // word; see `AutoWordTracker::correction_finished`.
+            self.auto_tracker
+                .mid_word_correction_issued(self.auto_generation);
             // Already on the application's event loop: start the hold before
             // another queued key can overtake this recognized prefix.
             #[cfg(target_os = "macos")]
@@ -1320,6 +1335,7 @@ impl App {
                 &mut on_text_committed,
             )
         };
+        let converted = matches!(result, Ok(SelectionOutcome::Converted { .. }));
         match result {
             Ok(SelectionOutcome::Converted {
                 direction,
@@ -1351,6 +1367,7 @@ impl App {
             }
         }
         self.auto_tracker.clear();
+        self.auto_tracker.correction_finished(generation, converted);
         self.auto_generation = self.auto_generation.wrapping_add(1);
         self.processing = false;
         self.set_auto_suspended(false);

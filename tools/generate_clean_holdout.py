@@ -54,6 +54,15 @@ def parse_args() -> argparse.Namespace:
         default=Path(".cache/upyr-benchmarks/clean-wikipedia-v1.tsv"),
         help="generated TSV outside the repository",
     )
+    parser.add_argument(
+        "--short-tokens-output",
+        type=Path,
+        help=(
+            "instead of the boundary holdout, write every two- and three-letter "
+            "token of both corpora with its count (suggested: "
+            ".cache/upyr-benchmarks/short-tokens-wikipedia-v1.tsv)"
+        ),
+    )
     args = parser.parse_args()
     if args.per_language < 1:
         parser.error("--per-language must be positive")
@@ -146,6 +155,33 @@ def sample_words(language: str, archive: Path, count: int) -> list[str]:
     ]
 
 
+def short_tokens(language: str, archive: Path) -> list[tuple[str, int]]:
+    """Two- and three-letter tokens exactly as written, with their counts.
+
+    Case is kept: `ШІ`, `Lt` and `db` are different things to type. Tokens seen
+    fewer than three times are mostly noise and are left out.
+    """
+    alphabet = SOURCES[language]["alphabet"] - {"'"}
+    counts: dict[str, int] = {}
+    for token, frequency in frequency_rows(archive):
+        if 2 <= len(token) <= 3 and all(c in alphabet for c in token.casefold()):
+            counts[token] = counts.get(token, 0) + frequency
+    return sorted(
+        ((token, count) for token, count in counts.items() if count >= 3),
+        key=lambda item: (-item[1], item[0]),
+    )
+
+
+def write_short_tokens(path: Path, tokens: dict[str, list[tuple[str, int]]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as output:
+        output.write("# upyr-short-tokens-wikipedia-v1\n")
+        output.write("# source_layout\ttoken\tcount\n")
+        for language in ("english", "ukrainian"):
+            for token, count in tokens[language]:
+                output.write(f"{language}\t{token}\t{count}\n")
+
+
 def ukrainian_to_physical(token: str) -> str:
     positions = {character: index for index, character in enumerate(UKRAINIAN_LOWER)}
     return "".join(
@@ -169,6 +205,17 @@ def write_holdout(path: Path, samples: dict[str, list[str]]) -> None:
 
 def main() -> None:
     args = parse_args()
+    if args.short_tokens_output is not None:
+        tokens = {
+            language: short_tokens(language, corpus_archive(language, args.cache_dir))
+            for language in ("english", "ukrainian")
+        }
+        write_short_tokens(args.short_tokens_output, tokens)
+        print(
+            f"wrote {sum(map(len, tokens.values())):,} short tokens to "
+            f"{args.short_tokens_output} (SHA-256 {file_sha256(args.short_tokens_output)})"
+        )
+        return
     samples = {
         language: sample_words(
             language,

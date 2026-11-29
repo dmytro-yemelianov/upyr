@@ -134,6 +134,11 @@ pub struct AutoWordTracker {
     current_word_layout: Option<SystemLayout>,
     current_word_mixed: bool,
     active_layout: Option<SystemLayout>,
+    /// The head of the word being typed was corrected mid-word; the keys up to
+    /// the next boundary finish that word and are not a word themselves.
+    rest_of_word: bool,
+    /// Generation of a correction issued mid-word and not yet finished.
+    mid_word_correction: Option<u64>,
 }
 
 impl AutoWordTracker {
@@ -178,6 +183,36 @@ impl AutoWordTracker {
     pub fn clear(&mut self) {
         self.clear_context();
         self.active_layout = None;
+        self.rest_of_word = false;
+    }
+
+    /// The correction about to be applied under `generation` replaces the
+    /// beginning of a word that is still being typed. The mark survives
+    /// [`Self::clear`]: applying a correction resets the tracker before its
+    /// outcome is known.
+    pub fn mid_word_correction_issued(&mut self, generation: u64) {
+        self.mid_word_correction = Some(generation);
+    }
+
+    /// Every automatic correction ends here, after the tracker reset that
+    /// follows it. If it was the marked mid-word correction and the text was
+    /// really replaced, the letters up to the next boundary finish that word
+    /// and are skipped. Otherwise nothing changes: a correction that was
+    /// cancelled or will be retried leaves the word to be judged as usual.
+    pub fn correction_finished(&mut self, generation: u64, applied: bool) {
+        if self.mid_word_correction.take() == Some(generation) && applied {
+            self.skip_rest_of_word();
+        }
+    }
+
+    /// The letters that follow complete a word whose beginning was corrected
+    /// mid-word, so they are neither tracked nor judged: `ys` after `deca`
+    /// must not turn into `ні`. Space ends the word; any key that resets the
+    /// tracker ends it too. Applications reach this through
+    /// [`Self::correction_finished`].
+    fn skip_rest_of_word(&mut self) {
+        self.clear_context();
+        self.rest_of_word = true;
     }
 
     /// The current word as if a line break ended it now, without changing the
@@ -219,6 +254,19 @@ impl AutoWordTracker {
             self.clear();
             return None;
         };
+        if self.rest_of_word {
+            match key {
+                upyr_core::PhysicalKey::Space => self.rest_of_word = false,
+                upyr_core::PhysicalKey::CapsLock
+                | upyr_core::PhysicalKey::Control
+                | upyr_core::PhysicalKey::Alt
+                | upyr_core::PhysicalKey::Meta
+                | upyr_core::PhysicalKey::Unsupported => self.clear(),
+                // Letters, Backspace and Shift all stay inside the word.
+                _ => {}
+            }
+            return None;
+        }
         match key {
             upyr_core::PhysicalKey::Space => {
                 if self.current_word_start.is_none() {
@@ -738,7 +786,12 @@ fn evaluate_single_word(
     visible: &str,
 ) -> AutoDecision {
     let prepared = correction_policy(config);
-    let mut minimum = prepared.min_word_length;
+    let configured = prepared.min_word_length;
+    // Short Latin tokens are what a command line is made of (`pf`, `gcb`),
+    // and nothing follows the last word before Enter to confirm it. Outside
+    // the relaxations below, a word needs four letters here whatever the
+    // configured floor, as it did while four was the default.
+    let mut minimum = configured.max(4);
     let word = sample.inner.physical_word().to_ascii_lowercase();
     let intended_word = match sample.inner.source_layout() {
         SystemLayout::English => match mapping {
@@ -756,7 +809,7 @@ fn evaluate_single_word(
     // A leading physical punctuation key can be a Ukrainian initial letter.
     // Keep the normal lexical/model decision, but do not discard a three-letter
     // word such as `;er` -> `жук` before that evidence can be considered.
-    if minimum <= 4
+    if configured <= 4
         && sample.inner.source_layout() == SystemLayout::English
         && sample
             .inner
@@ -778,7 +831,9 @@ fn evaluate_single_word(
     }
     // Common short words can establish either layout at a sentence boundary.
     // Keep the user's threshold for other tokens and explicit stricter settings.
-    if minimum <= 4
+    // No later word can confirm a word here, so a listed word is corrected even
+    // when its typed form is plausible by itself (`nb` -> `ти`).
+    let listed = configured <= 4
         && matches!(
             intended_word.as_str(),
             "am" | "an"
@@ -866,16 +921,17 @@ fn evaluate_single_word(
                 | "що"
                 | "щоб"
                 | "як"
-        )
-    {
+        );
+    if listed {
         minimum = minimum.min(2);
     }
     let mut adjusted;
-    let policy = if minimum == prepared.min_word_length {
+    let policy = if minimum == configured && !listed {
         prepared.as_ref()
     } else {
         adjusted = (*prepared).clone();
         adjusted.min_word_length = minimum;
+        adjusted.defer_short_collisions = !listed;
         &adjusted
     };
     let single_word = upyr_core::WordSample::new(
@@ -1006,6 +1062,7 @@ fn build_correction_policy(config: &Config) -> upyr_core::AutoCorrectPolicy {
             .filter_map(|rule| upyr_core::parse_trigger(rule).ok().flatten())
             .chain(upyr_core::builtin_triggers())
             .collect(),
+        defer_short_collisions: true,
     }
 }
 
@@ -1250,6 +1307,294 @@ mod tests {
         }
     }
 
+    /// Replays every recall word typed on the wrong layout through the
+    /// tracker the way the application drives it. Once a prefix has been
+    /// corrected mid-word, the remaining letters are the rest of that word:
+    /// `ys` after `deca` must not be judged as a word and become `ні`.
+    #[test]
+    fn the_rest_of_a_word_corrected_mid_word_is_never_judged_alone() {
+        let config = Config::default();
+        let mut early_corrections = 0u64;
+        for (intended, corpus) in [
+            (
+                SystemLayout::English,
+                include_str!("../crates/upyr-core/fixtures/recall/english-words-v1.txt"),
+            ),
+            (
+                SystemLayout::Ukrainian,
+                include_str!("../crates/upyr-core/fixtures/recall/ukrainian-words-v1.txt"),
+            ),
+        ] {
+            for word in corpus.lines().filter(|line| !line.is_empty()) {
+                let physical = match intended {
+                    SystemLayout::English => word.to_owned(),
+                    SystemLayout::Ukrainian => {
+                        upyr_core::convert(word, upyr_core::Direction::UkrainianToEnglish).text
+                    }
+                };
+                if !physical.bytes().all(|byte| byte.is_ascii_lowercase()) {
+                    continue;
+                }
+                let mut tracker = AutoWordTracker::default();
+                let mut layout = match intended {
+                    SystemLayout::English => SystemLayout::Ukrainian,
+                    SystemLayout::Ukrainian => SystemLayout::English,
+                };
+                let mut buffer = String::new();
+                let mut corrected_early = false;
+                for character in physical.chars().chain([' ']) {
+                    let key = if character == ' ' {
+                        Keycode::Space
+                    } else {
+                        letter_key(character)
+                    };
+                    tracker.set_source_layout(Some(layout));
+                    match layout {
+                        SystemLayout::English => buffer.push(character),
+                        SystemLayout::Ukrainian => buffer.push_str(
+                            &upyr_core::convert(
+                                &character.to_string(),
+                                upyr_core::Direction::EnglishToUkrainian,
+                            )
+                            .text,
+                        ),
+                    }
+                    let completed = tracker.observe(AutoKeyEvent {
+                        timestamp: None,
+                        key,
+                        shifted: false,
+                    });
+                    let decision = match completed {
+                        Some(sample) => evaluate_with_mapping(&sample, &config, None),
+                        None if character != ' ' => {
+                            tracker.evaluate_current_partial_with_mapping(&config, None)
+                        }
+                        None => AutoDecision::Continue,
+                    };
+                    match decision {
+                        AutoDecision::Correct(correction) => {
+                            assert!(buffer.ends_with(&correction.expected_source), "{word}");
+                            buffer.truncate(buffer.len() - correction.expected_source.len());
+                            buffer.push_str(&correction.replacement);
+                            layout = match correction.direction {
+                                upyr_core::Direction::EnglishToUkrainian => SystemLayout::Ukrainian,
+                                upyr_core::Direction::UkrainianToEnglish => SystemLayout::English,
+                                _ => unreachable!(),
+                            };
+                            if character != ' ' {
+                                corrected_early = true;
+                                early_corrections += 1;
+                                tracker.mid_word_correction_issued(early_corrections);
+                            }
+                            // The application resets the tracker when the
+                            // edit commits and reports the outcome after.
+                            tracker.clear();
+                            tracker.correction_finished(early_corrections, true);
+                        }
+                        AutoDecision::Reset => tracker.clear(),
+                        AutoDecision::Continue => {}
+                    }
+                }
+                if corrected_early {
+                    assert_eq!(buffer, format!("{word} "), "after a mid-word correction");
+                }
+            }
+        }
+        assert!(
+            early_corrections > 100,
+            "{early_corrections} mid-word corrections"
+        );
+    }
+
+    /// What the application does around a mid-word correction: it marks the
+    /// correction when issuing it, resets the tracker when the edit commits,
+    /// and only then learns whether the edit was applied.
+    #[test]
+    fn a_mid_word_correction_skips_the_tail_only_once_it_is_applied() {
+        let type_letters = |tracker: &mut AutoWordTracker, letters: &str| {
+            let mut sample = None;
+            for character in letters.chars() {
+                tracker.set_source_layout(Some(SystemLayout::English));
+                sample = tracker.observe(AutoKeyEvent {
+                    timestamp: None,
+                    key: if character == ' ' {
+                        Keycode::Space
+                    } else {
+                        letter_key(character)
+                    },
+                    shifted: false,
+                });
+            }
+            sample.map(|sample| sample.inner.physical_word().to_owned())
+        };
+
+        // Applied: the reset in between must not lose the mark.
+        let mut tracker = AutoWordTracker::default();
+        type_letters(&mut tracker, "deca");
+        tracker.mid_word_correction_issued(7);
+        tracker.clear();
+        tracker.correction_finished(7, true);
+        assert_eq!(type_letters(&mut tracker, "ys "), None);
+        assert_eq!(type_letters(&mut tracker, "yt ").as_deref(), Some("yt"));
+
+        // Not applied (the text changed, or the edit will be retried): the
+        // rest of the word is tracked as before.
+        let mut tracker = AutoWordTracker::default();
+        type_letters(&mut tracker, "deca");
+        tracker.mid_word_correction_issued(7);
+        tracker.correction_finished(7, false);
+        assert_eq!(type_letters(&mut tracker, "ys ").as_deref(), Some("decays"));
+
+        // A different correction finishing does not inherit a stale mark.
+        let mut tracker = AutoWordTracker::default();
+        tracker.mid_word_correction_issued(7);
+        tracker.clear();
+        tracker.correction_finished(8, true);
+        assert_eq!(type_letters(&mut tracker, "yt ").as_deref(), Some("yt"));
+        tracker.correction_finished(7, true);
+        assert_eq!(type_letters(&mut tracker, "yt ").as_deref(), Some("yt"));
+    }
+
+    /// Reported from a terminal on 0.6.0: `always moment`, each word begun on
+    /// the wrong layout, came out as `alwaні moment`. The head `alwa` was
+    /// corrected mid-word and the layout switched; the tail `ys` was then
+    /// judged alone, and `ні` is on the terminal short-word list. The tail
+    /// `nt` of `moment` survived only because `те` is not on that list.
+    #[test]
+    fn a_terminal_does_not_flip_the_tail_of_a_word_corrected_mid_word() {
+        let config = Config::default();
+        let typed = |outcome_reported: bool| {
+            let mut tracker = AutoWordTracker::default();
+            let mut layout = SystemLayout::Ukrainian;
+            let mut screen = String::new();
+            let mut generation = 0u64;
+            for character in "always moment ".chars() {
+                generation += 1;
+                let boundary = character == ' ';
+                if !boundary {
+                    tracker.set_source_layout(Some(layout));
+                }
+                match layout {
+                    SystemLayout::English => screen.push(character),
+                    SystemLayout::Ukrainian => screen.push_str(
+                        &upyr_core::convert(
+                            &character.to_string(),
+                            upyr_core::Direction::EnglishToUkrainian,
+                        )
+                        .text,
+                    ),
+                }
+                let completed = tracker.observe(AutoKeyEvent {
+                    timestamp: None,
+                    key: if boundary {
+                        Keycode::Space
+                    } else {
+                        letter_key(character)
+                    },
+                    shifted: false,
+                });
+                let decision = match completed {
+                    Some(sample) => evaluate_terminal_with_mapping(&sample, &config, None),
+                    None if !boundary => {
+                        tracker.evaluate_current_partial_with_mapping(&config, None)
+                    }
+                    None => AutoDecision::Continue,
+                };
+                match decision {
+                    AutoDecision::Correct(correction) => {
+                        assert!(
+                            screen.ends_with(&correction.expected_source),
+                            "{screen:?} does not end with {:?}",
+                            correction.expected_source
+                        );
+                        screen.truncate(screen.len() - correction.expected_source.len());
+                        screen.push_str(&correction.replacement);
+                        layout = match correction.direction {
+                            upyr_core::Direction::EnglishToUkrainian => SystemLayout::Ukrainian,
+                            upyr_core::Direction::UkrainianToEnglish => SystemLayout::English,
+                            _ => unreachable!(),
+                        };
+                        if !boundary {
+                            tracker.mid_word_correction_issued(generation);
+                        }
+                        // The application resets the tracker when the edit
+                        // commits and reports the outcome after.
+                        tracker.clear();
+                        if outcome_reported {
+                            tracker.correction_finished(generation, true);
+                        }
+                    }
+                    AutoDecision::Reset => tracker.clear(),
+                    AutoDecision::Continue => {}
+                }
+            }
+            screen
+        };
+        // A tracker that never hears the outcome behaves as 0.6.0 did.
+        assert_eq!(typed(false), "alwaні moment ");
+        assert_eq!(typed(true), "always moment ");
+    }
+
+    #[test]
+    fn the_word_after_a_skipped_tail_is_tracked_again() {
+        let mut tracker = AutoWordTracker::default();
+        let type_word = |tracker: &mut AutoWordTracker, word: &str| {
+            let mut sample = None;
+            for character in word.chars().chain([' ']) {
+                tracker.set_source_layout(Some(SystemLayout::English));
+                sample = tracker.observe(AutoKeyEvent {
+                    timestamp: None,
+                    key: if character == ' ' {
+                        Keycode::Space
+                    } else {
+                        letter_key(character)
+                    },
+                    shifted: false,
+                });
+            }
+            sample.map(|sample| sample.inner.physical_word().to_owned())
+        };
+        tracker.skip_rest_of_word();
+        assert_eq!(type_word(&mut tracker, "ys"), None);
+        assert!(tracker.line_break_sample().is_none());
+        assert_eq!(type_word(&mut tracker, "yt").as_deref(), Some("yt"));
+        // Leaving the word any other way ends the skip as well.
+        tracker.skip_rest_of_word();
+        tracker.clear();
+        assert_eq!(type_word(&mut tracker, "yt").as_deref(), Some("yt"));
+    }
+
+    fn letter_key(letter: char) -> Keycode {
+        [
+            Keycode::A,
+            Keycode::B,
+            Keycode::C,
+            Keycode::D,
+            Keycode::E,
+            Keycode::F,
+            Keycode::G,
+            Keycode::H,
+            Keycode::I,
+            Keycode::J,
+            Keycode::K,
+            Keycode::L,
+            Keycode::M,
+            Keycode::N,
+            Keycode::O,
+            Keycode::P,
+            Keycode::Q,
+            Keycode::R,
+            Keycode::S,
+            Keycode::T,
+            Keycode::U,
+            Keycode::V,
+            Keycode::W,
+            Keycode::X,
+            Keycode::Y,
+            Keycode::Z,
+        ][(letter as u8 - b'a') as usize]
+    }
+
     #[test]
     fn partial_word_peek_survives_cancelled_edits_backspace_and_layout_changes() {
         let mut tracker = AutoWordTracker::default();
@@ -1311,6 +1656,175 @@ mod tests {
             shifted: false,
         });
         assert!(tracker.partial_word_sample().is_none());
+    }
+
+    fn lone(word: &str, layout: SystemLayout) -> WordSample {
+        terminal_sample(word, &format!("{word} "), layout)
+    }
+
+    fn before_enter(word: &str, layout: SystemLayout) -> WordSample {
+        terminal_sample(word, word, layout)
+    }
+
+    fn replacement(decision: AutoDecision) -> Option<String> {
+        match decision {
+            AutoDecision::Correct(correction) => Some(correction.replacement),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn ordinary_apps_correct_a_lone_short_word_and_leave_plausible_tokens() {
+        let config = Config::default();
+        let english = SystemLayout::English;
+        assert_eq!(
+            replacement(evaluate_with_mapping(&lone("yt", english), &config, None)).as_deref(),
+            Some("не ")
+        );
+        assert_eq!(
+            replacement(evaluate_with_mapping(
+                &lone("is", SystemLayout::Ukrainian),
+                &config,
+                None
+            ))
+            .as_deref(),
+            Some("is ")
+        );
+        for word in ["db", "nb", "dsl", "]]", "f;", "-lt", "ls", "cd", "id"] {
+            assert_eq!(
+                replacement(evaluate_with_mapping(&lone(word, english), &config, None)),
+                None,
+                "{word}"
+            );
+        }
+        // Nothing follows the word before Enter, yet code stays code.
+        for word in ["];", "f;", "db"] {
+            assert_eq!(
+                replacement(evaluate_line_break_with_mapping(
+                    &before_enter(word, english),
+                    &config,
+                    None,
+                    false
+                )),
+                None,
+                "{word}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_listed_form_is_still_corrected_with_a_confirming_next_word() {
+        // `то ми`: the look-ahead does not consult the collision list.
+        let sample = terminal_sample("vb", "nj vb ", SystemLayout::English);
+        let config = Config {
+            // Keep `nj` undecided at its own boundary, as it is when the
+            // first correction has not been applied yet.
+            auto_correct_min_word_length: 4,
+            ..Config::default()
+        };
+        assert_eq!(
+            replacement(evaluate_with_mapping(&sample, &config, None)).as_deref(),
+            Some("то ми ")
+        );
+        assert_eq!(
+            replacement(evaluate_with_mapping(&sample, &Config::default(), None)).as_deref(),
+            Some("то ми ")
+        );
+    }
+
+    #[test]
+    fn terminals_and_enter_keep_their_own_short_word_list() {
+        let config = Config::default();
+        let english = SystemLayout::English;
+        for (word, expected) in [("nb", "ти"), ("dsl", "від"), ("dct", "все"), ("dcs", "всі")]
+        {
+            assert_eq!(
+                replacement(evaluate_terminal_with_mapping(
+                    &lone(word, english),
+                    &config,
+                    None
+                )),
+                Some(format!("{expected} ")),
+                "{word} in a terminal"
+            );
+            assert_eq!(
+                replacement(evaluate_line_break_with_mapping(
+                    &before_enter(word, english),
+                    &config,
+                    None,
+                    false
+                ))
+                .as_deref(),
+                Some(expected),
+                "{word} before Enter"
+            );
+        }
+        // A terminal is where short Latin tokens live. Words outside its own
+        // list keep the four-letter floor there, as before the default changed.
+        for word in ["nt", "pf", "nj", "xb", "gj", "gcb", "gsh", "}}", "};"] {
+            assert_eq!(
+                replacement(evaluate_terminal_with_mapping(
+                    &lone(word, english),
+                    &config,
+                    None
+                )),
+                None,
+                "{word} in a terminal"
+            );
+        }
+        assert_eq!(
+            replacement(evaluate_with_mapping(&lone("nj", english), &config, None)).as_deref(),
+            Some("то "),
+            "the same word in an ordinary app"
+        );
+        // Words that were never on that list stay guarded there too.
+        for word in ["db", "vb", "ps", "]]", "-lt"] {
+            assert_eq!(
+                replacement(evaluate_terminal_with_mapping(
+                    &lone(word, english),
+                    &config,
+                    None
+                )),
+                None,
+                "{word}"
+            );
+        }
+    }
+
+    #[test]
+    fn exceptions_and_higher_floors_still_win_for_short_words() {
+        let english = SystemLayout::English;
+        let excepted = Config {
+            auto_correct_exceptions: vec!["yt".to_owned()],
+            ..Config::default()
+        };
+        assert_eq!(
+            replacement(evaluate_with_mapping(&lone("yt", english), &excepted, None)),
+            None
+        );
+        let three = Config {
+            auto_correct_min_word_length: 3,
+            ..Config::default()
+        };
+        assert_eq!(
+            replacement(evaluate_with_mapping(&lone("nfr", english), &three, None)).as_deref(),
+            Some("так ")
+        );
+        assert_eq!(
+            replacement(evaluate_with_mapping(&lone("yt", english), &three, None)),
+            None
+        );
+        let five = Config {
+            auto_correct_min_word_length: 5,
+            ..Config::default()
+        };
+        for word in ["yt", "nfr"] {
+            assert_eq!(
+                replacement(evaluate_with_mapping(&lone(word, english), &five, None)),
+                None,
+                "{word}"
+            );
+        }
     }
 
     #[test]

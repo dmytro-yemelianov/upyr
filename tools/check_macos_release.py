@@ -70,7 +70,7 @@ def main() -> None:
         clean_config = root / 'clean-config.toml'
         run([str(clean / BINARIES[0]), 'init'], config=clean_config)
         clean_report = doctor(clean, clean_config)
-        assert 'Config schema: 12' in clean_report and 'Automatic correction: disabled' in clean_report
+        assert 'Config schema: 13' in clean_report and 'Automatic correction: disabled' in clean_report
         assert 'Globe-key switching: false' in clean_report
         assert clean_config.stat().st_mode & 0o777 == 0o600
         report['clean_install'] = True
@@ -90,7 +90,7 @@ def main() -> None:
         install.rename(root / 'Upyr-previous.app')
         staged.rename(install)
         upgraded = doctor(install, config)
-        assert 'Upyr ' + version in upgraded and 'Config schema: 12' in upgraded
+        assert 'Upyr ' + version in upgraded and 'Config schema: 13' in upgraded
         assert 'Automatic correction: enabled (Aggressive, minimum 5 characters)' in upgraded
         assert config.read_bytes() == original
         report['published_bundle_upgrade'] = True
@@ -98,7 +98,7 @@ def main() -> None:
             path = root / fixture.name
             shutil.copyfile(fixture, path)
             original = path.read_bytes()
-            assert 'Config schema: 12' in doctor(app, path)
+            assert 'Config schema: 13' in doctor(app, path)
             assert path.read_bytes() == original
             report['configuration_loads'].append(dict(fixture=fixture.name, migrated_in_memory=True, file_unchanged=True))
     report['public_signing_ready'] = report['developer_id'] and report['notarization_ticket_valid'] and report['gatekeeper_accepted_locally']

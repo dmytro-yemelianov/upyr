@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::layout::Direction;
 
-pub const CURRENT_CONFIG_VERSION: u32 = 12;
+pub const CURRENT_CONFIG_VERSION: u32 = 13;
 
 /// Display language only; independent of keyboard layouts and correction.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,7 +323,7 @@ impl Default for Config {
             sounds: SoundSettings::default(),
             auto_correct: false,
             auto_correct_sensitivity: AutoCorrectSensitivity::Conservative,
-            auto_correct_min_word_length: 4,
+            auto_correct_min_word_length: 2,
             auto_correct_delay_ms: 35,
             terminal_typing_apps: Vec::new(),
             slash_command_apps: Vec::new(),
@@ -1020,6 +1020,25 @@ fn migrate(value: &mut toml::Value) -> Result<()> {
             .entry("headphone_volume_percent".to_owned())
             .or_insert(toml::Value::Integer(12));
         table.insert("config_version".to_owned(), toml::Value::Integer(12));
+        version = 12;
+    }
+
+    // Version 13 lowers the shortest automatically corrected word from four
+    // letters to two. Four was the default and cannot be told apart from a
+    // choice, so a stored four follows the new default. Any other value is
+    // the user's own and is kept.
+    if version == 12 {
+        if table
+            .get("auto_correct_min_word_length")
+            .and_then(toml::Value::as_integer)
+            == Some(4)
+        {
+            table.insert(
+                "auto_correct_min_word_length".to_owned(),
+                toml::Value::Integer(2),
+            );
+        }
+        table.insert("config_version".to_owned(), toml::Value::Integer(13));
     }
     Ok(())
 }
@@ -1094,6 +1113,10 @@ mod tests {
                 "current-v12",
                 include_str!("../tests/fixtures/config/current-v12.toml"),
             ),
+            (
+                "current-v13",
+                include_str!("../tests/fixtures/config/current-v13.toml"),
+            ),
         ] {
             let original: toml::Value = toml::from_str(source).unwrap();
             let config = Config::decode(source).unwrap();
@@ -1119,6 +1142,39 @@ mod tests {
             assert_eq!(upgraded, toml::Value::try_from(reloaded).unwrap());
         }
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn version_13_moves_the_old_default_floor_to_two() {
+        const V12: &str = include_str!("../tests/fixtures/config/current-v12.toml");
+        assert!(V12.contains("auto_correct_min_word_length = 5"));
+        let load = |floor: u32| {
+            let source = V12.replace(
+                "auto_correct_min_word_length = 5",
+                &format!("auto_correct_min_word_length = {floor}"),
+            );
+            Config::decode(&source)
+                .unwrap()
+                .auto_correct_min_word_length
+        };
+        // Four was the default and cannot be told apart from a choice.
+        assert_eq!(load(4), 2);
+        assert_eq!(load(5), 5);
+        assert_eq!(load(3), 3);
+        assert_eq!(load(2), 2);
+        assert_eq!(Config::default().auto_correct_min_word_length, 2);
+        // A file already at version 13 is left alone.
+        let current = toml::to_string(&Config {
+            auto_correct_min_word_length: 4,
+            ..Config::default()
+        })
+        .unwrap();
+        assert_eq!(
+            Config::decode(&current)
+                .unwrap()
+                .auto_correct_min_word_length,
+            4
+        );
     }
 
     #[test]
@@ -1633,7 +1689,8 @@ restore_delay_ms = 250
             config.auto_correct_sensitivity,
             AutoCorrectSensitivity::Conservative
         );
-        assert_eq!(config.auto_correct_min_word_length, 4);
+        // Version 3 fills in the old default, which version 13 then lowers.
+        assert_eq!(config.auto_correct_min_word_length, 2);
         assert_eq!(config.auto_correct_delay_ms, 35);
         assert!(config.auto_correct_exceptions.is_empty());
         assert!(!config.show_layout_indicator);
