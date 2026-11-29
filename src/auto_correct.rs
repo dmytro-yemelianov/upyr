@@ -1455,6 +1455,86 @@ mod tests {
         assert_eq!(type_letters(&mut tracker, "yt ").as_deref(), Some("yt"));
     }
 
+    /// Reported from a terminal on 0.6.0: `always moment`, each word begun on
+    /// the wrong layout, came out as `alwaні moment`. The head `alwa` was
+    /// corrected mid-word and the layout switched; the tail `ys` was then
+    /// judged alone, and `ні` is on the terminal short-word list. The tail
+    /// `nt` of `moment` survived only because `те` is not on that list.
+    #[test]
+    fn a_terminal_does_not_flip_the_tail_of_a_word_corrected_mid_word() {
+        let config = Config::default();
+        let typed = |outcome_reported: bool| {
+            let mut tracker = AutoWordTracker::default();
+            let mut layout = SystemLayout::Ukrainian;
+            let mut screen = String::new();
+            let mut generation = 0u64;
+            for character in "always moment ".chars() {
+                generation += 1;
+                let boundary = character == ' ';
+                if !boundary {
+                    tracker.set_source_layout(Some(layout));
+                }
+                match layout {
+                    SystemLayout::English => screen.push(character),
+                    SystemLayout::Ukrainian => screen.push_str(
+                        &upyr_core::convert(
+                            &character.to_string(),
+                            upyr_core::Direction::EnglishToUkrainian,
+                        )
+                        .text,
+                    ),
+                }
+                let completed = tracker.observe(AutoKeyEvent {
+                    timestamp: None,
+                    key: if boundary {
+                        Keycode::Space
+                    } else {
+                        letter_key(character)
+                    },
+                    shifted: false,
+                });
+                let decision = match completed {
+                    Some(sample) => evaluate_terminal_with_mapping(&sample, &config, None),
+                    None if !boundary => {
+                        tracker.evaluate_current_partial_with_mapping(&config, None)
+                    }
+                    None => AutoDecision::Continue,
+                };
+                match decision {
+                    AutoDecision::Correct(correction) => {
+                        assert!(
+                            screen.ends_with(&correction.expected_source),
+                            "{screen:?} does not end with {:?}",
+                            correction.expected_source
+                        );
+                        screen.truncate(screen.len() - correction.expected_source.len());
+                        screen.push_str(&correction.replacement);
+                        layout = match correction.direction {
+                            upyr_core::Direction::EnglishToUkrainian => SystemLayout::Ukrainian,
+                            upyr_core::Direction::UkrainianToEnglish => SystemLayout::English,
+                            _ => unreachable!(),
+                        };
+                        if !boundary {
+                            tracker.mid_word_correction_issued(generation);
+                        }
+                        // The application resets the tracker when the edit
+                        // commits and reports the outcome after.
+                        tracker.clear();
+                        if outcome_reported {
+                            tracker.correction_finished(generation, true);
+                        }
+                    }
+                    AutoDecision::Reset => tracker.clear(),
+                    AutoDecision::Continue => {}
+                }
+            }
+            screen
+        };
+        // A tracker that never hears the outcome behaves as 0.6.0 did.
+        assert_eq!(typed(false), "alwaні moment ");
+        assert_eq!(typed(true), "always moment ");
+    }
+
     #[test]
     fn the_word_after_a_skipped_tail_is_tracked_again() {
         let mut tracker = AutoWordTracker::default();
