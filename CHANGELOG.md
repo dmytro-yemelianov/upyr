@@ -51,6 +51,11 @@ change between minor releases while the version is below 1.0.
 - After a correction in the middle of a word, the rest of that word is no
   longer judged as a separate word.
 
+- In terminal-typing apps a listed short word is corrected with closing
+  punctuation too: `nfr?` becomes `так,` and `ys/` becomes `ні.`, as `nfr`
+  already became `так`. This covers keys that are punctuation on both layouts;
+  words outside the list keep the four-letter floor.
+
 - macOS application rules also follow keyboard focus in nonactivating panels.
   `upyr doctor` reports Secure Input separately from Accessibility permission.
 

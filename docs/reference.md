@@ -481,6 +481,10 @@ is plausible by itself (`nb` → `ти`): nothing follows there to confirm it.
 Every other word needs four letters in a terminal, whatever the minimum,
 because short Latin tokens are what a command line is made of. A custom
 minimum above four remains enforced.
+A listed word keeps its place on the list with closing punctuation typed on a
+key that is punctuation on both layouts: `nfr?` → `так,`, `ys/` → `ні.`,
+`ok!` typed on the Ukrainian layout. The comma of `he,` is the `б` of `руб`
+and does not count.
 English punctuation keys that produce Ukrainian letters are accepted in the
 tracked source (`lj,ht` → `добре`, `[jnskjcz` → `хотілося`).
 Terminal guards use application/window identity and native input counters without
