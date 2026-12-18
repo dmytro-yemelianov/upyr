@@ -546,6 +546,13 @@ Command+Space; it keeps an already active English variant. You can manually
 change layouts until focus leaves Raycast and returns. Internal field/window
 focus changes do not force the preferred layout again. Panel detection uses
 Accessibility focus notifications, without polling keys or recording text.
+While a panel is appearing, Accessibility can still name the app underneath or
+give no answer, and nothing follows once the panel holds the focus. After a
+notification from the workspace or from an app with a rule, and after any
+reading without an answer, Upyr therefore reads keyboard focus up to three
+more times, 60, 180 and 420 ms later, and stops as soon as an app with a rule
+has it. These readings apply a rule only on entering an app, as notifications
+do, so they never override a manual layout choice.
 
 Rules work independently of automatic correction and stop when Upyr is paused.
 Upyr does not register the launcher shortcut or change layouts when activating

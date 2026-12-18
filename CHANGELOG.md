@@ -56,6 +56,11 @@ change between minor releases while the version is below 1.0.
   already became `так`. This covers keys that are punctuation on both layouts;
   words outside the list keep the four-letter floor.
 
+- macOS application rules no longer miss a panel that opens while
+  Accessibility cannot yet say who holds keyboard focus, as happened with
+  Raycast after Command+Space. Focus is read again 60, 180 and 420 ms after
+  the notification.
+
 - macOS application rules also follow keyboard focus in nonactivating panels.
   `upyr doctor` reports Secure Input separately from Accessibility permission.
 
