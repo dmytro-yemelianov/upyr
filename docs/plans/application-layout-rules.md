@@ -9,6 +9,10 @@
   focus sessions and observe the underlying app to detect panel dismissal.
 - [x] Report macOS Secure Input independently of Accessibility permission.
 - [x] Validate and install the focus-observer correction.
+- [x] Read keyboard focus again after a notification (2026-12-18): the owner
+  reported Raycast opening on the Ukrainian layout. Cause found in the
+  2026-11-15 log, see the spec amendment. Covered by tests on the logged
+  sequence; not yet run in the installed app.
 - [ ] Verify real Raycast activation and manual override, record evidence.
 
 Initial user verification failed. Read-only diagnostics found Secure Input

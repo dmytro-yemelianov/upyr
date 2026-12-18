@@ -10,8 +10,17 @@ launcher shortcut. Other applications can prefer English or Ukrainian too.
 - Apply once on entering an application's keyboard focus, startup, or a change to the rules. A manual layout
   choice lasts until focus leaves and returns. Observe configured apps plus the
   underlying foreground app, so closing/reopening a nonactivating panel starts
-  a new focus session. Ignore duplicate focus notifications. No keyboard polling, typing history,
-  delayed retries or forced restoration in an unrelated app.
+  a new focus session. Ignore duplicate focus notifications. No keyboard polling, typing history
+  or forced restoration in an unrelated app.
+- Amended 2026-12-18. The first version also ruled out delayed retries. The
+  log of 2026-11-15 shows why that cannot hold: on the second opening of
+  Raycast its three notifications read keyboard focus as the app underneath,
+  then no answer twice, and no notification followed although Raycast held the
+  focus ten seconds later. Focus is therefore read again 60, 180 and 420 ms
+  after a notification from the workspace or from an app with a rule, and
+  after any reading without an answer. The readings stop once an app with a
+  rule holds the focus, pass through the same focus session as notifications,
+  and so cannot apply a rule twice or undo a manual choice.
 - Keep the existing English variant if already active. If the requested family
   is unavailable, leave the current source alone and report the failure.
 - Work independently of automatic correction; honor the global Pause control.

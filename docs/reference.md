@@ -481,6 +481,10 @@ is plausible by itself (`nb` → `ти`): nothing follows there to confirm it.
 Every other word needs four letters in a terminal, whatever the minimum,
 because short Latin tokens are what a command line is made of. A custom
 minimum above four remains enforced.
+A listed word keeps its place on the list with closing punctuation typed on a
+key that is punctuation on both layouts: `nfr?` → `так,`, `ys/` → `ні.`,
+`ok!` typed on the Ukrainian layout. The comma of `he,` is the `б` of `руб`
+and does not count.
 English punctuation keys that produce Ukrainian letters are accepted in the
 tracked source (`lj,ht` → `добре`, `[jnskjcz` → `хотілося`).
 Terminal guards use application/window identity and native input counters without
@@ -542,6 +546,13 @@ Command+Space; it keeps an already active English variant. You can manually
 change layouts until focus leaves Raycast and returns. Internal field/window
 focus changes do not force the preferred layout again. Panel detection uses
 Accessibility focus notifications, without polling keys or recording text.
+While a panel is appearing, Accessibility can still name the app underneath or
+give no answer, and nothing follows once the panel holds the focus. After a
+notification from the workspace or from an app with a rule, and after any
+reading without an answer, Upyr therefore reads keyboard focus up to three
+more times, 60, 180 and 420 ms later, and stops as soon as an app with a rule
+has it. These readings apply a rule only on entering an app, as notifications
+do, so they never override a manual layout choice.
 
 Rules work independently of automatic correction and stop when Upyr is paused.
 Upyr does not register the launcher shortcut or change layouts when activating
