@@ -2,7 +2,7 @@
 
 mod focus;
 
-use super::{ApplicationLayoutRule, FocusSession, preferred_layout};
+use super::{ApplicationLayoutRule, FocusTracker, Reading, Reread, preferred_layout};
 use anyhow::{Context, Result};
 use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
@@ -15,19 +15,52 @@ use std::{cell::RefCell, collections::HashMap, ptr::NonNull, rc::Rc};
 
 struct State {
     rules: Vec<ApplicationLayoutRule>,
-    session: FocusSession,
+    focus: FocusTracker,
+    /// Reads keyboard focus again after a notification; see `SETTLE_DELAYS`.
+    timer: Option<focus::Timer>,
+}
+
+/// Why keyboard focus is being read.
+#[derive(Clone, Copy)]
+enum Cause {
+    /// An application was activated, launched or terminated.
+    Workspace,
+    /// A focus notification from an observed application; `ruled`: it has a
+    /// rule, so the notification may be its panel opening or closing.
+    Application {
+        ruled: bool,
+    },
+    Timer,
 }
 
 impl State {
-    fn observe(&mut self, pid: Option<i32>) {
-        if !self.session.changed(pid) {
+    fn observe(&mut self, pid: Option<i32>, cause: Cause) {
+        let layout = pid
+            .and_then(NSRunningApplication::runningApplicationWithProcessIdentifier)
+            .and_then(|app| layout_for(&self.rules, &app));
+        let Reading { entered, reread } = match cause {
+            Cause::Workspace => self.focus.notified(pid, layout.is_some(), true),
+            Cause::Application { ruled } => self.focus.notified(pid, layout.is_some(), ruled),
+            Cause::Timer => self.focus.reread(pid, layout.is_some()),
+        };
+        if let Some(timer) = &self.timer {
+            match reread {
+                Reread::Keep => {}
+                Reread::Cancel => timer.cancel(),
+                Reread::After(delay) => timer.fire_in(delay),
+            }
+        }
+        if !entered {
             return;
         }
-        let Some(app) = pid.and_then(NSRunningApplication::runningApplicationWithProcessIdentifier)
-        else {
-            return;
-        };
-        let Some(layout) = layout_for(&self.rules, &app) else {
+        let on_timer = matches!(cause, Cause::Timer);
+        tracing::debug!(
+            ?pid,
+            ruled = layout.is_some(),
+            on_timer,
+            "keyboard focus entered an application"
+        );
+        let Some(layout) = layout else {
             return;
         };
         match crate::system_layout::switch_to(layout) {
@@ -58,8 +91,19 @@ impl Monitor {
         MainThreadMarker::new().context("application layout rules require the main thread")?;
         let state = Rc::new(RefCell::new(State {
             rules,
-            session: FocusSession::default(),
+            focus: FocusTracker::default(),
+            timer: None,
         }));
+        let weak = Rc::downgrade(&state);
+        let timer = focus::Timer::new(move || {
+            if let Some(state) = weak.upgrade() {
+                observe_current(&state, Cause::Timer);
+            }
+        });
+        if timer.is_none() {
+            tracing::warn!("application layout rules run without the focus timer");
+        }
+        state.borrow_mut().timer = timer;
         let observers = Rc::new(RefCell::new(HashMap::new()));
         let callback_state = Rc::clone(&state);
         let callback_observers = Rc::clone(&observers);
@@ -69,7 +113,7 @@ impl Monitor {
             }
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 refresh_observers(&callback_state, &callback_observers);
-                observe_current(&callback_state, true);
+                observe_current(&callback_state, Cause::Workspace);
             }));
             if result.is_err() {
                 tracing::error!("application layout observer recovered from a panic");
@@ -97,7 +141,7 @@ impl Monitor {
             tokens.push(unsafe { Retained::cast_unchecked(token) });
         }
         refresh_observers(&state, &observers);
-        observe_current(&state, true);
+        observe_current(&state, Cause::Workspace);
         Ok(Self {
             state,
             _focus: observers,
@@ -119,17 +163,19 @@ fn layout_for(
     preferred_layout(rules, &id, &name)
 }
 
-fn observe_current(state: &RefCell<State>, workspace_fallback: bool) {
+fn observe_current(state: &RefCell<State>, cause: Cause) {
     // AX owns the actual keyboard focus, including nonactivating panels. Never
     // treat a notification's original app as current: delivery may be queued.
+    // The frontmost application stands in for a missing answer only after a
+    // workspace notification: under a panel it is the application underneath.
     let pid = focus::focused_pid().or_else(|| {
-        workspace_fallback
+        matches!(cause, Cause::Workspace)
             .then(|| NSWorkspace::sharedWorkspace().frontmostApplication())
             .flatten()
             .map(|app| app.processIdentifier())
     });
     if let Ok(mut state) = state.try_borrow_mut() {
-        state.observe(pid);
+        state.observe(pid, cause);
     }
 }
 
@@ -146,23 +192,23 @@ fn refresh_observers(
         .iter()
         .filter_map(|app| {
             let pid = app.processIdentifier();
-            (Some(pid) == foreground || layout_for(&state.borrow().rules, &app).is_some())
-                .then_some(pid)
+            let ruled = layout_for(&state.borrow().rules, &app).is_some();
+            (Some(pid) == foreground || ruled).then_some((pid, ruled))
         })
         .collect();
     let mut observers = observers.borrow_mut();
-    observers.retain(|pid, _| wanted.contains(pid));
+    observers.retain(|pid, _| wanted.iter().any(|(wanted, _)| wanted == pid));
     if !crate::accessibility::is_trusted() {
         return;
     }
-    for pid in wanted {
+    for (pid, ruled) in wanted {
         if let std::collections::hash_map::Entry::Vacant(entry) = observers.entry(pid) {
             // Watching the underlying front app detects panel dismissal even
             // when NSWorkspace's foreground app never changes.
             let weak = Rc::downgrade(state);
             if let Some(observer) = focus::Observer::new(pid, move || {
                 if let Some(state) = weak.upgrade() {
-                    observe_current(&state, false);
+                    observe_current(&state, Cause::Application { ruled });
                 }
             }) {
                 entry.insert(observer);
