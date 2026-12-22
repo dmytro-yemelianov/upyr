@@ -63,7 +63,12 @@ pub fn disable() -> Result<AutostartStatus> {
 fn background_executable() -> Result<PathBuf> {
     let current = env::current_exe().context("could not locate the Upyr executable")?;
     let current = fs::canonicalize(&current).unwrap_or(current);
-    if current.file_stem().and_then(|name| name.to_str()) != Some("upyr-settings") {
+    let stem = current.file_stem().and_then(|name| name.to_str());
+    // On Windows `upyr.exe` is a console program: started at login it would
+    // open a console window, so register the background one next to it.
+    let replace =
+        stem == Some("upyr-settings") || (cfg!(target_os = "windows") && stem == Some("upyr"));
+    if !replace {
         return Ok(current);
     }
 
@@ -738,61 +743,160 @@ mod platform {
 }
 
 #[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
 mod platform {
-    use std::process::Command;
+    use std::ptr;
 
-    use anyhow::{Context, Result, bail};
+    use anyhow::{Context, Result};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
+        System::Registry::{
+            HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+            RegSetKeyValueW,
+        },
+    };
 
-    use super::AutostartStatus;
+    use super::{AutostartState, AutostartStatus};
 
-    const REGISTRY_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const VALUE_NAME: &str = "Upyr";
 
     pub fn status() -> Result<AutostartStatus> {
-        let output = Command::new("reg")
-            .args(["query", REGISTRY_KEY, "/v", VALUE_NAME])
-            .output()
-            .context("failed to query the Windows startup registry")?;
-        Ok(AutostartStatus::simple(
-            output.status.success(),
-            format!(r"{REGISTRY_KEY}\{VALUE_NAME}"),
+        let location = format!(r"HKCU\{RUN_KEY}\{VALUE_NAME}");
+        let Some(stored) = read(RUN_KEY, VALUE_NAME)? else {
+            return Ok(AutostartStatus::simple(false, location));
+        };
+        if same_command(&stored, &command_line()?) {
+            return Ok(AutostartStatus::simple(true, location));
+        }
+        Ok(AutostartStatus::new(
+            AutostartState::Stale,
+            location,
+            Some(format!("starts another copy: {stored}")),
         ))
     }
 
     pub fn enable() -> Result<()> {
-        let executable = super::background_executable()?;
-        let command_line = format!("\"{}\" run", executable.display());
-        let status = Command::new("reg")
-            .args([
-                "add",
-                REGISTRY_KEY,
-                "/v",
-                VALUE_NAME,
-                "/t",
-                "REG_SZ",
-                "/d",
-                &command_line,
-                "/f",
-            ])
-            .status()
-            .context("failed to update the Windows startup registry")?;
-        if !status.success() {
-            bail!("Windows rejected the startup registry update");
-        }
-        Ok(())
+        write(RUN_KEY, VALUE_NAME, &command_line()?)
     }
 
     pub fn disable() -> Result<()> {
-        if !status()?.enabled {
+        delete(RUN_KEY, VALUE_NAME)
+    }
+
+    fn command_line() -> Result<String> {
+        Ok(format!(
+            "\"{}\" run",
+            super::background_executable()?.display()
+        ))
+    }
+
+    /// Windows paths ignore case, `canonicalize` adds a `\\?\` prefix, and the
+    /// installer registers the background program without `run`.
+    fn same_command(stored: &str, expected: &str) -> bool {
+        let normal = |command: &str| {
+            let command = command.replace(r"\\?\", "").to_lowercase();
+            let command = command.trim();
+            command.strip_suffix(" run").unwrap_or(command).to_owned()
+        };
+        normal(stored) == normal(expected)
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    fn check(code: u32, action: &'static str) -> Result<()> {
+        if code == ERROR_SUCCESS {
             return Ok(());
         }
-        let status = Command::new("reg")
-            .args(["delete", REGISTRY_KEY, "/v", VALUE_NAME, "/f"])
-            .status()
-            .context("failed to update the Windows startup registry")?;
-        if !status.success() {
-            bail!("Windows rejected removal of the startup registry value");
+        Err(std::io::Error::from_raw_os_error(code.cast_signed())).context(action)
+    }
+
+    fn read(key: &str, name: &str) -> Result<Option<String>> {
+        const ACTION: &str = "failed to query the Windows startup registry";
+        let (key, name) = (wide(key), wide(name));
+        let mut bytes = 0_u32;
+        let get = |data: *mut u16, bytes: &mut u32| unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                ptr::null_mut(),
+                data.cast(),
+                bytes,
+            )
+        };
+        let code = get(ptr::null_mut(), &mut bytes);
+        if code == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
         }
-        Ok(())
+        check(code, ACTION)?;
+        let mut data = vec![0_u16; (bytes as usize).div_ceil(2)];
+        check(get(data.as_mut_ptr(), &mut bytes), ACTION)?;
+        data.truncate((bytes as usize) / 2);
+        let text = data.split(|unit| *unit == 0).next().unwrap_or_default();
+        Ok(Some(String::from_utf16_lossy(text)))
+    }
+
+    fn write(key: &str, name: &str, value: &str) -> Result<()> {
+        let (key, name, value) = (wide(key), wide(name), wide(value));
+        let bytes = u32::try_from(value.len() * 2).context("the startup command is too long")?;
+        let code = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                value.as_ptr().cast(),
+                bytes,
+            )
+        };
+        check(code, "failed to update the Windows startup registry")
+    }
+
+    fn delete(key: &str, name: &str) -> Result<()> {
+        let (key, name) = (wide(key), wide(name));
+        let code = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+        if code == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
+        check(code, "failed to remove the Windows startup registry value")
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A key of its own: the test never touches the real startup entry.
+        #[test]
+        fn registry_values_round_trip() {
+            let key = r"Software\UpyrAutostartTest";
+            let name = format!("Value{}", std::process::id());
+            assert_eq!(read(key, &name).unwrap(), None);
+            for value in ["\"C:\\Програми\\upyr-background.exe\" run", "x"] {
+                write(key, &name, value).unwrap();
+                assert_eq!(read(key, &name).unwrap().as_deref(), Some(value));
+            }
+            delete(key, &name).unwrap();
+            delete(key, &name).unwrap();
+            assert_eq!(read(key, &name).unwrap(), None);
+        }
+
+        #[test]
+        fn commands_compare_as_windows_paths() {
+            let stored = r#""\\?\C:\Apps\Upyr\upyr-background.exe" run"#;
+            assert!(same_command(
+                stored,
+                r#""c:\apps\upyr\upyr-background.exe" run"#
+            ));
+            // As written by `packaging/windows/upyr.iss`.
+            assert!(same_command(
+                r#""C:\Apps\Upyr\upyr-background.exe""#,
+                stored
+            ));
+            assert!(!same_command(stored, r#""C:\Apps\Upyr\upyr.exe" run"#));
+        }
     }
 }

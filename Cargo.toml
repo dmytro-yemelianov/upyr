@@ -39,6 +39,8 @@ include = [
   "/src/**",
   "/assets/globe-switch/**",
   "/assets/sounds/anime/**",
+  "/assets/terminal-commands.txt",
+  "/assets/terminal-short-words.txt",
   "/tests/**",
   "/examples/boundary_benchmark.rs",
 ]
@@ -115,7 +117,7 @@ eframe = { version = "0.32.3", default-features = false, features = ["wgpu"] }
 # DX12 includes Windows' WARP software adapter, including sessions without a GPU.
 # Do not pull in Vulkan, OpenGL, or an external shader-compiler installation.
 wgpu = { version = "25.0.2", default-features = false, features = ["dx12", "wgsl"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 lto = "thin"

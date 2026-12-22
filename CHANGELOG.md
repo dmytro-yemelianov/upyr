@@ -51,6 +51,13 @@ change between minor releases while the version is below 1.0.
 - After a correction in the middle of a word, the rest of that word is no
   longer judged as a separate word.
 
+- Windows: automatic correction works in Windows 11 Notepad. The key listener
+  no longer attaches to the foreground window's input queue, which made
+  Notepad ignore the Ctrl+C a correction uses to read the word; every
+  correction there failed or left the caret displaced. Keys typed while a
+  correction edits the text are now held and replayed after the corrected
+  word, so fast typing no longer lands inside the edit.
+
 - In terminal-typing apps, and before Enter in every app, a listed short word
   is corrected with closing punctuation too: `nfr?` becomes `так,`, as `nfr`
   already became `так`. This covers keys that are punctuation on both layouts,
@@ -58,10 +65,28 @@ change between minor releases while the version is below 1.0.
   commands (`wt/`, `nb$`). Forms that are plausible as typed (`nb!`, `шт,`) and
   words outside the list are left alone.
 
+- In terminal-typing apps short words typed on the English layout are left
+  alone on a line that runs a known command: `rm -rf yt` and `cd wt` no longer
+  become `rm -rf не` and `cd це`. `nfr` at the start of a line and in prose is
+  still corrected.
+
 - macOS application rules no longer miss a panel that opens while
   Accessibility cannot yet say who holds keyboard focus, as happened with
   Raycast after Command+Space, also when the app underneath has a rule of its
   own. Focus is read again 60, 180 and 420 ms after the notification.
+
+- Linux/X11: the clipboard is no longer empty after a conversion when no
+  clipboard manager is running.
+
+- Windows and Linux: if another app changes the clipboard during an automatic
+  correction, the word is no longer left selected for the next key to replace.
+
+- Windows: launch at login no longer flashes a console window. It always starts
+  the background program, and Settings shows an entry that starts another copy
+  of Upyr as outdated instead of enabled.
+
+- Linux: Upyr and its Settings window are single per user, not per machine, and
+  typing while Settings is open no longer uses up file descriptors.
 
 - macOS application rules also follow keyboard focus in nonactivating panels.
   `upyr doctor` reports Secure Input separately from Accessibility permission.
