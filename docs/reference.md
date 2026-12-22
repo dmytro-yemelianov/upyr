@@ -2,7 +2,7 @@
 
 [Quick start](../README.md) · [Configuration](#configuration) · [Globe key](#globe-key-on-macos) · [Engine](#how-correction-works) · [Platform details](#platform-status)
 
-**Source version:** v0.6.0 preview. Published downloads can lag the source version; use [GitHub Releases](https://github.com/dmytro-yemelianov/upyr/releases). **There is no Apple-verified Upyr build yet.** The current macOS preview is ad-hoc signed, not Apple Developer ID signed, and not notarized; Gatekeeper may show "Apple could not verify Upyr is free of malware." Upyr never checks automatically. Source builds offer **Settings → About → Check for updates**; published 0.6.0 builds still use GitHub Releases manually. macOS is the primary supported desktop target. Release CI is configured to build and smoke-test Windows and Linux/X11 packages, but those platforms remain preview targets. Upyr follows [Semantic Versioning](#versioning-and-releases); compatibility may change before 1.0.
+**Source version:** v0.7.0 preview. Published downloads can lag the source version; use [GitHub Releases](https://github.com/dmytro-yemelianov/upyr/releases). **There is no Apple-verified Upyr build yet.** The current macOS preview is ad-hoc signed, not Apple Developer ID signed, and not notarized; Gatekeeper may show "Apple could not verify Upyr is free of malware." Upyr never checks automatically. **Settings → About → Check for updates** checks on request (0.7.0 and later). macOS is the primary supported desktop target. Release CI is configured to build and smoke-test Windows and Linux/X11 packages, but those platforms remain preview targets. Upyr follows [Semantic Versioning](#versioning-and-releases); compatibility may change before 1.0.
 
 ## What it does
 
@@ -248,7 +248,7 @@ Model and policy behavior is measured against the frozen [signed N-gram v1 evalu
 Text correction works without an account, server, or network connection.
 
 - **No telemetry or analytics.** No crash reporter, advertising SDK or analytics integration is used. The WASM runtime and text-processing engine have no network client.
-- **Manual update checks only.** In source builds, **Settings → About → Check for updates** requests public GitHub release metadata only after a click. It sends the Upyr version in a User-Agent, without typed text, clipboard contents, configuration or device identifiers. GitHub sees the connection’s IP address. The UI stays responsive, prevents concurrent checks, and shows errors with manual retry. It checks up to 100 releases for a newer semantic version with packages for this platform, including labelled previews; same-version rebuilds are not updates. A separate **Open release** link opens the browser. No automatic checks, downloads or installation run. Published 0.6.0 packages do not yet include this button.
+- **Manual update checks only.** **Settings → About → Check for updates** requests public GitHub release metadata only after a click. It sends the Upyr version in a User-Agent, without typed text, clipboard contents, configuration or device identifiers. GitHub sees the connection’s IP address. The UI stays responsive, prevents concurrent checks, and shows errors with manual retry. It checks up to 100 releases for a newer semantic version with packages for this platform, including labelled previews; same-version rebuilds are not updates. A separate **Open release** link opens the browser. No automatic checks, downloads or installation run. Packages before 0.7.0 do not include this button.
 - **No remote inference.** Layout mapping, n-gram scoring, dictionaries, and settings stay on the device.
 - **No typing history.** Automatic mode keeps only a bounded in-memory prefix for the active input boundary. It does not keep a typing log; resets discard the prefix. When learning is enabled, repeated manual fixes save only the resulting rules or exceptions to your configuration file.
 - **Private configuration writes.** On macOS and Linux, Upyr replaces configuration atomically and enforces owner-only `0600` file permissions; Windows uses the per-user application-data ACL.
@@ -535,7 +535,7 @@ Unicode mode sends characters already translated by the Mac's layout, so switchi
 the Windows layout cannot change those characters. See
 [Microsoft's keyboard-mode reference](https://learn.microsoft.com/en-us/windows-app/input-keyboard-mouse-touch-pen?tabs=macos#keyboard-modes).
 
-Source builds use Direct3D 12 for both Windows settings interfaces, with the
+Upyr uses Direct3D 12 for both Windows settings interfaces, with the
 system WARP software adapter available when no suitable GPU is present. Published
 0.6.0 packages predate this renderer change. If settings closes during startup,
 run `upyr.exe settings --pixel` from PowerShell to see the error. The terminal

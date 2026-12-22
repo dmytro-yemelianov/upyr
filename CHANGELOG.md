@@ -6,6 +6,17 @@ change between minor releases while the version is below 1.0.
 
 ## [Unreleased]
 
+### Planned
+
+- Notarized Developer ID distribution for macOS.
+- Broader Windows and Linux desktop validation.
+- Browser adapter and npm delivery for `upyr-wasm`.
+
+## [0.7.0] - 2026-12-22
+
+Short words are corrected by default, safer correction in terminals, layout
+rules for macOS applications, and working correction in Windows 11 Notepad.
+
 ### Added
 
 - macOS application layout rules: choose English or Ukrainian when a specific
@@ -95,12 +106,6 @@ change between minor releases while the version is below 1.0.
   removing the dependency on an OpenGL driver in RDP sessions. Failed startup
   shows a native error dialog, and terminal launches retain diagnostic output.
   Windows package CI also opens and closes both settings interfaces.
-
-### Planned
-
-- Notarized Developer ID distribution for macOS.
-- Broader Windows and Linux desktop validation.
-- Browser adapter and npm delivery for `upyr-wasm`.
 
 ## [0.6.0] - 2026-11-13
 
@@ -606,7 +611,8 @@ Initial public preview.
 - Public preview artifacts may be explicitly marked unnotarized; users should
   check each release's signing status before installing.
 
-[Unreleased]: https://github.com/dmytro-yemelianov/upyr/compare/preview-0.6.0...HEAD
+[Unreleased]: https://github.com/dmytro-yemelianov/upyr/compare/preview-0.7.0...HEAD
+[0.7.0]: https://github.com/dmytro-yemelianov/upyr/releases/tag/preview-0.7.0
 [0.6.0]: https://github.com/dmytro-yemelianov/upyr/releases/tag/preview-0.6.0
 [0.5.0]: https://github.com/dmytro-yemelianov/upyr/releases/tag/macos-preview-0.5.0
 [0.4.1]: https://github.com/dmytro-yemelianov/upyr/releases/tag/macos-preview-0.4.1
