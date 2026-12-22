@@ -1,5 +1,7 @@
 use device_query::Keycode;
 use std::{borrow::Cow, cell::RefCell, sync::Arc};
+#[cfg(any(target_os = "macos", test))]
+use std::{collections::HashSet, sync::OnceLock};
 
 use crate::{
     config::{AutoCorrectSensitivity, Config},
@@ -741,9 +743,11 @@ fn evaluate_terminal_with_visible(
     mapping: Option<&[(char, char)]>,
     visible: &str,
 ) -> AutoDecision {
-    if let Some(correction) =
-        upyr_core::evaluate_context(visible, &correction_policy(config), mapping)
-    {
+    // Context evidence rewrites runs of short words, which are arguments here.
+    let context = (!is_command_line(visible))
+        .then(|| upyr_core::evaluate_context(visible, &correction_policy(config), mapping))
+        .flatten();
+    if let Some(correction) = context {
         return AutoDecision::Correct(correction);
     }
     evaluate_single_word(sample, config, mapping, " ", visible)
@@ -772,6 +776,47 @@ fn evaluate_line_break_with_mapping(
             _ => decision,
         },
     }
+}
+
+/// Words of an asset with `#` comments, without the given line prefixes.
+#[cfg(any(target_os = "macos", test))]
+fn asset_words(text: &'static str, prefixes: &[&str]) -> HashSet<&'static str> {
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(|line| {
+            let words = prefixes
+                .iter()
+                .find_map(|prefix| line.strip_prefix(prefix))
+                .unwrap_or(line);
+            words.split_whitespace()
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn short_word_list() -> &'static HashSet<&'static str> {
+    static WORDS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    WORDS.get_or_init(|| {
+        asset_words(
+            include_str!("../assets/terminal-short-words.txt"),
+            &["english ", "ukrainian "],
+        )
+    })
+}
+
+/// Whether the tracked line runs a known command: its first word, or the first
+/// one after `|`, `&&`, `||` or `;`.
+#[cfg(any(target_os = "macos", test))]
+fn is_command_line(visible: &str) -> bool {
+    static COMMANDS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    let commands =
+        COMMANDS.get_or_init(|| asset_words(include_str!("../assets/terminal-commands.txt"), &[]));
+    let mut starts = true;
+    visible.split_whitespace().any(|token| {
+        let command = starts && commands.contains(token);
+        starts = matches!(token, "|" | "||" | "&&") || token.ends_with(';');
+        command
+    })
 }
 
 /// Judges only the current word, with the short-word policy, as terminals do.
@@ -857,95 +902,10 @@ fn evaluate_single_word(
     // Keep the user's threshold for other tokens and explicit stricter settings.
     // No later word can confirm a word here, so a listed word is corrected even
     // when its typed form is plausible by itself (`nb` -> `ти`).
+    // On a command line a short token is an argument, not a word.
     let listed = configured <= 4
-        && matches!(
-            listed_word,
-            "am" | "an"
-                | "ok"
-                | "and"
-                | "are"
-                | "as"
-                | "at"
-                | "be"
-                | "but"
-                | "by"
-                | "can"
-                | "do"
-                | "for"
-                | "go"
-                | "has"
-                | "had"
-                | "he"
-                | "her"
-                | "him"
-                | "his"
-                | "how"
-                | "if"
-                | "in"
-                | "is"
-                | "it"
-                | "its"
-                | "me"
-                | "my"
-                | "no"
-                | "not"
-                | "of"
-                | "on"
-                | "or"
-                | "our"
-                | "out"
-                | "she"
-                | "so"
-                | "the"
-                | "to"
-                | "up"
-                | "us"
-                | "was"
-                | "we"
-                | "who"
-                | "why"
-                | "you"
-                | "i'm"
-                | "i'd"
-                | "аби"
-                | "або"
-                | "але"
-                | "без"
-                | "був"
-                | "вам"
-                | "вас"
-                | "ваш"
-                | "вже"
-                | "все"
-                | "всі"
-                | "від"
-                | "він"
-                | "де"
-                | "для"
-                | "до"
-                | "між"
-                | "на"
-                | "нам"
-                | "нас"
-                | "наш"
-                | "не"
-                | "ні"
-                | "ок"
-                | "про"
-                | "раз"
-                | "так"
-                | "ти"
-                | "тут"
-                | "хай"
-                | "хто"
-                | "це"
-                | "цей"
-                | "час"
-                | "ще"
-                | "що"
-                | "щоб"
-                | "як"
-        );
+        && !(source_layout == SystemLayout::English && is_command_line(visible))
+        && short_word_list().contains(listed_word);
     if listed {
         minimum = minimum.min(2);
     }
@@ -1968,6 +1928,76 @@ mod tests {
             )),
             None
         );
+    }
+
+    #[test]
+    fn a_terminal_leaves_short_arguments_of_a_command_alone() {
+        let config = Config::default();
+        let english = SystemLayout::English;
+        let decide = |line: &str| {
+            let word = line.rsplit(' ').next().unwrap();
+            replacement(evaluate_terminal_with_mapping(
+                &terminal_sample(word, &format!("{line} "), english),
+                &config,
+                None,
+            ))
+        };
+        for line in [
+            "cd wt",
+            "ls nb",
+            "ls nb wt",
+            "rm -rf yt",
+            "rm -rf yt?",
+            "sudo rm nfr",
+            "git checkout nfr",
+            "echo x | grep nb",
+            "true && cd wt",
+            "true; cd wt",
+        ] {
+            assert_eq!(decide(line), None, "{line}");
+        }
+        // The first word of a line, prose, and longer words are still judged.
+        for (line, expected) in [
+            ("nfr", "так "),
+            ("ok nfr", "так "),
+            ("use git nfr", "так "),
+            ("make nfr", "так "),
+            ("git ghbdsn", "привіт "),
+        ] {
+            assert_eq!(decide(line).as_deref(), Some(expected), "{line}");
+        }
+        // A command typed on the wrong layout does not start a command line,
+        // and an English word on the Ukrainian layout is still corrected.
+        let mixed = WordSample {
+            inner: upyr_core::WordSample::new("not", "git not ", SystemLayout::Ukrainian),
+            visible_runs: vec![
+                LayoutRun {
+                    layout: english,
+                    physical: "git ".to_owned(),
+                },
+                LayoutRun {
+                    layout: SystemLayout::Ukrainian,
+                    physical: "not ".to_owned(),
+                },
+            ],
+        };
+        assert_eq!(
+            replacement(evaluate_terminal_with_mapping(&mixed, &config, None)).as_deref(),
+            Some("not ")
+        );
+    }
+
+    #[test]
+    fn terminal_word_assets_are_well_formed() {
+        let words = short_word_list();
+        assert!(words.contains("так") && words.contains("i'm"));
+        for word in words {
+            assert_eq!(*word, word.to_lowercase());
+            assert!((2..=3).contains(&word.chars().count()), "{word}");
+        }
+        assert!(is_command_line("git status "));
+        assert!(!is_command_line("# git "));
+        assert!(!is_command_line(""));
     }
 
     #[test]
