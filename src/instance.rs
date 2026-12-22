@@ -40,7 +40,7 @@ mod tests {
     fn a_guard_is_named_for_its_user() {
         let key = per_user_key("upyr.test");
         let user = key.strip_prefix("upyr.test.").unwrap();
-        assert!(user.parse::<u32>().is_ok(), "{key}");
+        assert!(user.parse::<u32>().is_ok());
     }
 
     #[test]
