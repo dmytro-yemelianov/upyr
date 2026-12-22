@@ -89,7 +89,7 @@ software is vulnerability-free.
 
 Releases built by the release workflow, `preview-0.6.0` and later, ship
 `SHA256SUMS.txt`, a Cosign signature
-(`SHA256SUMS.txt.sig` + `SHA256SUMS.txt.pem`), a CycloneDX SBOM
+(`SHA256SUMS.txt.sigstore.json`), a CycloneDX SBOM
 (`upyr-sbom.tar.gz`), and a GitHub build-provenance attestation.
 
 ```sh
@@ -98,8 +98,7 @@ sha256sum --check SHA256SUMS.txt
 
 # 2. authenticity — the checksums were signed by this repo's release workflow
 cosign verify-blob \
-  --certificate SHA256SUMS.txt.pem \
-  --signature SHA256SUMS.txt.sig \
+  --bundle SHA256SUMS.txt.sigstore.json \
   --certificate-identity-regexp '^https://github\.com/dmytro-yemelianov/upyr/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9.]+)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   SHA256SUMS.txt
@@ -107,6 +106,10 @@ cosign verify-blob \
 # 3. provenance — the artifact was built by this repo's workflow
 gh attestation verify <artifact> --repo dmytro-yemelianov/upyr
 ```
+
+`preview-0.6.0` and `preview-0.7.0` carry the signature in two files instead:
+for them, replace the `--bundle` line with
+`--certificate SHA256SUMS.txt.pem --signature SHA256SUMS.txt.sig`.
 
 The older `macos-preview-*` releases were uploaded by hand and have no Cosign
 signature or provenance attestation; steps 2 and 3 fail for them.

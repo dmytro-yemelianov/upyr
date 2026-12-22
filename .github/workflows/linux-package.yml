@@ -1,0 +1,45 @@
+name: Linux package
+
+# release.yml runs only for releases; this shows a package that cannot start earlier.
+on:
+  pull_request:
+    paths:
+      - packaging/linux/**
+      - Cargo.lock
+      - .github/workflows/linux-package.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build and install the DEB
+    # Keep in step with the linux job in release.yml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: 1.95.0
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxtst-dev libxkbcommon-dev
+      - name: Build release binaries
+        run: cargo build --release --locked -p upyr
+      - name: Build DEB and portable package
+        run: bash packaging/linux/package.sh
+      - name: Verify the DEB on clean systems
+        run: packaging/linux/check-package.sh dist/*.deb ubuntu:24.04 debian:13
