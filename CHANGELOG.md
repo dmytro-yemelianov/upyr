@@ -6,6 +6,11 @@ change between minor releases while the version is below 1.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Linux packages start on Ubuntu 24.04 and Debian 13. Those of 0.6.0 and
+  0.7.0 needed glibc 2.43, and the DEB did not name every library it uses.
+
 ### Planned
 
 - Notarized Developer ID distribution for macOS.

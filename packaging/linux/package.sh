@@ -28,6 +28,18 @@ cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" "$DEB_ROOT/u
 chmod 755 "$DEB_ROOT/usr/bin/upyr" "$DEB_ROOT/usr/lib/upyr/upyr-background" \
     "$DEB_ROOT/usr/lib/upyr/upyr-settings"
 
+# Libraries the programs link to, with the versions this build needs.
+SHLIBS=$(mktemp -d)
+mkdir "$SHLIBS/debian"
+printf 'Source: upyr\n\nPackage: upyr\nArchitecture: %s\n' "$ARCH" > "$SHLIBS/debian/control"
+LINKED=$(cd "$SHLIBS" && dpkg-shlibdeps -O "$DEB_ROOT/usr/bin/upyr" \
+    "$DEB_ROOT/usr/lib/upyr/upyr-background" "$DEB_ROOT/usr/lib/upyr/upyr-settings" |
+    sed -n 's/^shlibs:Depends=//p')
+rm -rf "$SHLIBS"
+test -n "$LINKED"
+# Libraries opened at run time; dpkg-shlibdeps cannot see them.
+OPENED="libegl1, libgl1, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon-x11-0"
+
 cat > "$DEB_ROOT/DEBIAN/control" <<EOF
 Package: upyr
 Version: $VERSION
@@ -36,7 +48,7 @@ Priority: optional
 Architecture: $ARCH
 Maintainer: Upyr contributors
 Homepage: https://upyr.org/
-Depends: dbus, libx11-6, libgl1
+Depends: dbus, $LINKED, $OPENED
 Description: Private English-Ukrainian keyboard layout fixer
  Upyr fixes selected text or the previous word and follows the correction
  with the matching installed X11 keyboard layout.
