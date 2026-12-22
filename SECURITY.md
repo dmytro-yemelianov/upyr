@@ -78,16 +78,17 @@ Pull requests and the default branch are checked with:
   signatures.
 
 Tagged macOS and Windows releases must use the configured platform signing
-identities; macOS packages are also notarized. Current `macos-preview-*`
-artifacts are intentionally marked as previews and are not Apple Developer ID
-signed or notarized, so Gatekeeper can report that Apple could not verify Upyr.
+identities; macOS packages are also notarized. Current `preview-*` and older
+`macos-preview-*` artifacts are marked as previews and are not Apple Developer
+ID signed or notarized, so Gatekeeper can report that Apple could not verify Upyr.
 Upyr has no automatic update checker; users can check GitHub Releases manually,
 or use the update-check button when available in their build. Verification reduces risk but does not guarantee that the
 software is vulnerability-free.
 
 ### Verifying a release
 
-Every tagged release ships `SHA256SUMS.txt`, a Cosign signature
+Releases built by the release workflow, `preview-0.6.0` and later, ship
+`SHA256SUMS.txt`, a Cosign signature
 (`SHA256SUMS.txt.sig` + `SHA256SUMS.txt.pem`), a CycloneDX SBOM
 (`upyr-sbom.tar.gz`), and a GitHub build-provenance attestation.
 
@@ -99,13 +100,16 @@ sha256sum --check SHA256SUMS.txt
 cosign verify-blob \
   --certificate SHA256SUMS.txt.pem \
   --signature SHA256SUMS.txt.sig \
-  --certificate-identity-regexp 'https://github.com/dmytro-yemelianov/upyr/.*' \
+  --certificate-identity-regexp '^https://github\.com/dmytro-yemelianov/upyr/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9.]+)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   SHA256SUMS.txt
 
 # 3. provenance — the artifact was built by this repo's workflow
 gh attestation verify <artifact> --repo dmytro-yemelianov/upyr
 ```
+
+The older `macos-preview-*` releases were uploaded by hand and have no Cosign
+signature or provenance attestation; steps 2 and 3 fail for them.
 
 macOS: `spctl -a -vv Upyr.app` and `codesign --verify --deep --strict Upyr.app`.
 For the current preview, `spctl` is expected to reject the app because no
