@@ -70,6 +70,19 @@ change between minor releases while the version is below 1.0.
   Raycast after Command+Space, also when the app underneath has a rule of its
   own. Focus is read again 60, 180 and 420 ms after the notification.
 
+- Linux/X11: the clipboard is no longer empty after a conversion when no
+  clipboard manager is running.
+
+- Windows and Linux: if another app changes the clipboard during an automatic
+  correction, the word is no longer left selected for the next key to replace.
+
+- Windows: launch at login no longer flashes a console window. It always starts
+  the background program, and Settings shows an entry that starts another copy
+  of Upyr as outdated instead of enabled.
+
+- Linux: Upyr and its Settings window are single per user, not per machine, and
+  typing while Settings is open no longer uses up file descriptors.
+
 - macOS application rules also follow keyboard focus in nonactivating panels.
   `upyr doctor` reports Secure Input separately from Accessibility permission.
 

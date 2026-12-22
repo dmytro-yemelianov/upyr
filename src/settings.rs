@@ -370,7 +370,7 @@ fn settings_instance_key() -> Result<String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Ok("dev.Upyr.Upyr.Settings".to_owned())
+        Ok(crate::instance::per_user_key("dev.Upyr.Upyr.Settings"))
     }
 }
 
@@ -381,11 +381,7 @@ pub fn is_open() -> bool {
     let Ok(key) = settings_instance_key() else {
         return false;
     };
-    instance_is_held(&key)
-}
-
-fn instance_is_held(key: &str) -> bool {
-    SingleInstance::new(key).is_ok_and(|instance| !instance.is_single())
+    crate::instance::is_held(&key)
 }
 
 pub fn spawn() -> Result<()> {
@@ -1941,8 +1937,8 @@ mod tests {
         let guard = SingleInstance::new(&key).unwrap();
 
         assert!(guard.is_single());
-        assert!(instance_is_held(&key));
+        assert!(crate::instance::is_held(&key));
         drop(guard);
-        assert!(!instance_is_held(&key));
+        assert!(!crate::instance::is_held(&key));
     }
 }
