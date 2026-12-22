@@ -58,6 +58,11 @@ change between minor releases while the version is below 1.0.
   commands (`wt/`, `nb$`). Forms that are plausible as typed (`nb!`, `шт,`) and
   words outside the list are left alone.
 
+- In terminal-typing apps short words typed on the English layout are left
+  alone on a line that runs a known command: `rm -rf yt` and `cd wt` no longer
+  become `rm -rf не` and `cd це`. `nfr` at the start of a line and in prose is
+  still corrected.
+
 - macOS application rules no longer miss a panel that opens while
   Accessibility cannot yet say who holds keyboard focus, as happened with
   Raycast after Command+Space, also when the app underneath has a rule of its
