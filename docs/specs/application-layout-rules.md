@@ -18,8 +18,9 @@ launcher shortcut. Other applications can prefer English or Ukrainian too.
   then no answer twice, and no notification followed although Raycast held the
   focus ten seconds later. Focus is therefore read again 60, 180 and 420 ms
   after a notification from the workspace or from an app with a rule, and
-  after any reading without an answer. The readings stop once an app with a
-  rule holds the focus, pass through the same focus session as notifications,
+  after any reading without an answer. The readings stop once focus enters
+  an app with a rule; repeating the same app does not stop them, because the
+  app under a panel can have a rule too. They pass through the same focus session as notifications,
   and so cannot apply a rule twice or undo a manual choice.
 - Keep the existing English variant if already active. If the requested family
   is unavailable, leave the current source alone and report the failure.

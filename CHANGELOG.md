@@ -51,15 +51,17 @@ change between minor releases while the version is below 1.0.
 - After a correction in the middle of a word, the rest of that word is no
   longer judged as a separate word.
 
-- In terminal-typing apps a listed short word is corrected with closing
-  punctuation too: `nfr?` becomes `так,` and `ys/` becomes `ні.`, as `nfr`
-  already became `так`. This covers keys that are punctuation on both layouts;
-  words outside the list keep the four-letter floor.
+- In terminal-typing apps, and before Enter in every app, a listed short word
+  is corrected with closing punctuation too: `nfr?` becomes `так,`, as `nfr`
+  already became `так`. This covers keys that are punctuation on both layouts,
+  except `/`, `$`, `&` and `^` on the English layout, which belong to paths and
+  commands (`wt/`, `nb$`). Forms that are plausible as typed (`nb!`, `шт,`) and
+  words outside the list are left alone.
 
 - macOS application rules no longer miss a panel that opens while
   Accessibility cannot yet say who holds keyboard focus, as happened with
-  Raycast after Command+Space. Focus is read again 60, 180 and 420 ms after
-  the notification.
+  Raycast after Command+Space, also when the app underneath has a rule of its
+  own. Focus is read again 60, 180 and 420 ms after the notification.
 
 - macOS application rules also follow keyboard focus in nonactivating panels.
   `upyr doctor` reports Secure Input separately from Accessibility permission.

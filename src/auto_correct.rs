@@ -806,13 +806,16 @@ fn evaluate_single_word(
     let source_layout = sample.inner.source_layout();
     // Closing punctuation does not take a word off the list below: `nfr?` is
     // `так,`. Only a key that is punctuation on both layouts counts; the `,`
-    // of `he,` is the `б` of `руб`.
+    // of `he,` is the `б` of `руб`. On the English layout `/`, `$`, `&` and `^`
+    // also type marks in Ukrainian, but a command line is full of them (`wt/`,
+    // `nb$`), so they do not count.
     let closing = word
         .chars()
         .rev()
         .zip(ukrainian_reading.chars().rev())
         .take_while(|&(english, ukrainian)| {
             let intended = match source_layout {
+                SystemLayout::English if matches!(english, '/' | '$' | '&' | '^') => return false,
                 SystemLayout::English => ukrainian,
                 SystemLayout::Ukrainian => english,
             };
@@ -952,7 +955,9 @@ fn evaluate_single_word(
     } else {
         adjusted = (*prepared).clone();
         adjusted.min_word_length = minimum;
-        adjusted.defer_short_collisions = !listed;
+        // With a closing mark the typed form can be a word or an abbreviation
+        // in its own right (`шт,`, `ШІ,`), so the collision guard stays on.
+        adjusted.defer_short_collisions = !listed || closing > 0;
         &adjusted
     };
     let single_word = upyr_core::WordSample::new(
@@ -1842,7 +1847,10 @@ mod tests {
                     evaluate_terminal_with_mapping(&lone(physical, layout), &config, None),
                 ),
             ] {
-                if replacement(decision).as_deref() != Some(&format!("{expected} ")) {
+                // `/` and `&` are shell syntax, so a terminal leaves them alone.
+                let shell = path == "terminal" && physical.contains(['/', '&']);
+                let expected = (!shell).then(|| format!("{expected} "));
+                if replacement(decision) != expected {
                     failures.push(format!("{physical} in a {path}"));
                 }
             }
@@ -1902,6 +1910,18 @@ mod tests {
         for (physical, layout) in [
             // Not on the list: the four-letter floor still applies.
             ("nj?", english),
+            // Shell metacharacters: directories, anchors, globs.
+            ("wt/", english),
+            ("nb/", english),
+            ("yt/", english),
+            ("nb$", english),
+            ("nfr&", english),
+            ("dsl?", english),
+            ("nb!", english),
+            // Ukrainian as intended: `шт,`, `ща,`, `ШІ,`.
+            ("in?", ukrainian),
+            ("of?", ukrainian),
+            ("IS?", ukrainian),
             ("pf/", english),
             ("gcb!", english),
             // A key that is a Ukrainian letter is not closing punctuation:

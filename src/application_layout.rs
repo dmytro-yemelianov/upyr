@@ -102,7 +102,9 @@ impl FocusTracker {
     /// rule cost no further readings.
     fn notified(&mut self, pid: Option<i32>, ruled: bool, transition: bool) -> Reading {
         let entered = self.session.changed(pid);
-        let reread = if pid.is_some() && ruled {
+        // Only entering an application with a rule settles the search. A reading
+        // that repeats one can be stale: a panel may be opening over it.
+        let reread = if entered && ruled {
             self.waiting = None;
             Reread::Cancel
         } else if pid.is_none() || transition {
@@ -119,7 +121,7 @@ impl FocusTracker {
         let entered = self.session.changed(pid);
         let next = self.waiting.take().map(|index| index + 1);
         let reread = match next.and_then(|index| Some((index, *SETTLE_DELAYS.get(index)?))) {
-            Some((index, delay)) if !(pid.is_some() && ruled) => {
+            Some((index, delay)) if !(entered && ruled) => {
                 self.waiting = Some(index);
                 Reread::After(delay)
             }
@@ -253,6 +255,42 @@ mod tests {
         ] {
             assert!(!reading.entered);
         }
+    }
+
+    /// The app underneath has a rule of its own, so a stale reading names an
+    /// application with a rule both when the panel opens and when it closes.
+    #[test]
+    fn a_stale_reading_of_an_app_with_a_rule_does_not_end_the_search() {
+        let mut focus = FocusTracker::default();
+        assert_eq!(
+            focus.notified(UNDERNEATH, true, true),
+            Reading {
+                entered: true,
+                reread: Reread::Cancel
+            }
+        );
+        for (stale, next) in [(UNDERNEATH, LAUNCHER), (LAUNCHER, UNDERNEATH)] {
+            assert_eq!(
+                focus.notified(stale, true, true),
+                Reading {
+                    entered: false,
+                    reread: after(0)
+                }
+            );
+            assert_eq!(focus.reread(stale, true).reread, after(1));
+            assert_eq!(
+                focus.reread(next, true),
+                Reading {
+                    entered: true,
+                    reread: Reread::Cancel
+                }
+            );
+        }
+        // Still bounded when focus did not move at all.
+        focus.notified(UNDERNEATH, true, true);
+        assert_eq!(focus.reread(UNDERNEATH, true).reread, after(1));
+        assert_eq!(focus.reread(UNDERNEATH, true).reread, after(2));
+        assert_eq!(focus.reread(UNDERNEATH, true).reread, Reread::Cancel);
     }
 
     #[test]
