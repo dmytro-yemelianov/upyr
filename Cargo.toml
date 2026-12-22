@@ -39,6 +39,8 @@ include = [
   "/src/**",
   "/assets/globe-switch/**",
   "/assets/sounds/anime/**",
+  "/assets/terminal-commands.txt",
+  "/assets/terminal-short-words.txt",
   "/tests/**",
   "/examples/boundary_benchmark.rs",
 ]

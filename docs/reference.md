@@ -488,6 +488,12 @@ Neither do `/`, `$`, `&` and `^` on the English layout, although they type `.`,
 `;`, `?` and `:` in Ukrainian: they belong to paths and commands (`wt/`,
 `nb$`). With a closing mark, a form that is plausible as typed (`nb!`, `шт,`)
 is left alone.
+On a line that runs a known command (`assets/terminal-commands.txt`: `cd`,
+`rm`, `git` and others, first on the line or after `|`, `||`, `&&` or `;`) short
+words typed on the English layout are arguments and stay as typed (`cd wt`,
+`rm -rf yt`). Commands that are ordinary English words, such as `make` or
+`find`, are not on that list. The short words themselves are in
+`assets/terminal-short-words.txt`.
 English punctuation keys that produce Ukrainian letters are accepted in the
 tracked source (`lj,ht` → `добре`, `[jnskjcz` → `хотілося`).
 Terminal guards use application/window identity and native input counters without
