@@ -1,0 +1,10 @@
+# Commands that mark a line as a command line. On such a line short tokens
+# typed on the English layout are arguments (`cd wt`, `rm -rf yt`), not words.
+# Leave out commands that are ordinary English words (`go`, `make`, `find`,
+# `open`, `test`, `which`): they also start prose.
+adb awk aws az bash brew bun bunx cargo cd chmod chown code cp curl deno df
+diff dig docker du egrep fd ffmpeg fgrep fish gcloud gh git grep gzip helm hg
+jj jq kubectl launchctl ln ls lsof mkdir mv mysql nano npm npx nvim pip pip3
+pkill pnpm podman ps psql pwd python python3 rg rm rmdir rsync ruby rustc
+rustup scp sed sh sqlite3 ssh sudo svn swift tar terraform tmux tsc uv uvx
+vim wget wrangler xargs xcodebuild xcrun yarn zip unzip zsh
