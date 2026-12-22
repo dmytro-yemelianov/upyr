@@ -340,6 +340,52 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  sbom:
+    name: Generate CycloneDX SBOM
+    needs: verify
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: 1.95.0
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxtst-dev libxkbcommon-dev
+
+      - name: Install cargo-cyclonedx
+        run: cargo install --locked --version 0.5.9 cargo-cyclonedx
+
+      - name: Generate workspace SBOMs
+        run: cargo cyclonedx --format json --all
+
+      - name: Bundle SBOMs into a single archive
+        run: |
+          set -euo pipefail
+          mkdir -p sbom-out
+          find . -name '*.cdx.json' -not -path './sbom-out/*' \
+            -exec cp --parents {} sbom-out/ \;
+          tar -czf upyr-sbom.tar.gz -C sbom-out .
+          ls -la upyr-sbom.tar.gz
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package-sbom
+          path: upyr-sbom.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
   publish:
     name: Prepare GitHub Release
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.preview_release)
@@ -350,6 +396,7 @@ jobs:
       - macos
       - windows
       - linux
+      - sbom
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -411,7 +458,7 @@ jobs:
           #   cosign verify-blob \
           #     --certificate SHA256SUMS.txt.pem \
           #     --signature SHA256SUMS.txt.sig \
-          #     --certificate-identity-regexp 'https://github.com/dmytro-yemelianov/upyr/.*' \
+          #     --certificate-identity-regexp '^https://github\.com/dmytro-yemelianov/upyr/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9.]+)$' \
           #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
           #     SHA256SUMS.txt
           cosign sign-blob --yes \
@@ -422,17 +469,18 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "$GITHUB_REF_NAME" dist/*
-          --generate-notes --verify-tag --title "Upyr $GITHUB_REF_NAME"
-      - name: Dispatch follow-up workflows for an official release
+        run: |
+          # Tagged builds fail earlier without both platform identities.
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --notes "macOS packages are signed with a Developer ID and notarized; Windows packages are Authenticode-signed." \
+            --generate-notes --verify-tag --title "Upyr $GITHUB_REF_NAME"
+      - name: Refresh the site for an official release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # GITHUB_TOKEN-created releases do not emit workflow-triggering events.
-          # Explicit workflow_dispatch is supported and keeps both outputs fresh.
-          gh workflow run sbom.yml --ref "$GITHUB_REF_NAME"
+          # Explicit workflow_dispatch is supported and refreshes the site.
           gh workflow run deploy-site.yml --ref main
       - name: Create draft preview for verification
         if: github.event_name == 'workflow_dispatch' && inputs.preview_release

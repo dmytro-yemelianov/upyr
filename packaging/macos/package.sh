@@ -51,7 +51,7 @@ sign_code() {
     path=$1
     identifier=$2
     if [ -n "${UPYR_MACOS_SIGNING_IDENTITY:-}" ]; then
-        codesign --force --options runtime --timestamp \
+        codesign --force --options runtime --timestamp --identifier "$identifier" \
             --sign "$UPYR_MACOS_SIGNING_IDENTITY" "$path"
     else
         requirement="=designated => identifier \"$identifier\""
