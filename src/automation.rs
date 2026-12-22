@@ -183,6 +183,11 @@ fn convert_selection_if_matches(
     if !ownership.is_current(&mut clipboard) {
         // Another app or the user copied something during the delay. Neither
         // paste their new value nor overwrite it with our earlier snapshot.
+        // An automatic correction selected the word itself: drop the selection
+        // or the next key would replace it.
+        if expected_source.is_some() {
+            let _ = enigo.key(Key::RightArrow, KeyDirection::Click);
+        }
         return Ok(SelectionOutcome::ClipboardChanged);
     }
 

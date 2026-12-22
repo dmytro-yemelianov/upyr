@@ -223,6 +223,13 @@ pub fn run(config: Config, hotkey_override: Option<String>) -> Result<()> {
     if !instance.is_single() {
         bail!("Upyr is already running");
     }
+    // On X11 the clipboard's content lives in its owner. A conversion restores
+    // the user's text through a short-lived handle; without another one the
+    // text would vanish with it unless a clipboard manager is running.
+    #[cfg(target_os = "linux")]
+    let _clipboard_owner = arboard::Clipboard::new()
+        .inspect_err(|error| warn!(%error, "could not keep the clipboard open"))
+        .ok();
     let (hotkey, last_word_hotkey) = parse_hotkeys(&config)?;
 
     #[cfg(target_os = "macos")]
@@ -451,7 +458,7 @@ fn acquire_single_instance() -> Result<SingleInstance> {
         path.to_string_lossy().into_owned()
     };
     #[cfg(not(target_os = "macos"))]
-    let key = "dev.Upyr.Upyr".to_owned();
+    let key = crate::instance::per_user_key("dev.Upyr.Upyr");
 
     SingleInstance::new(&key).context("failed to create the single-instance guard")
 }

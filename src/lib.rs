@@ -20,6 +20,7 @@ mod function_keys;
 pub mod globe_switch;
 mod hotkey_bindings;
 mod input_context;
+mod instance;
 #[cfg(target_os = "windows")]
 mod key_hold;
 // Only the macOS app has undo and the guarded pipeline that learning uses.
