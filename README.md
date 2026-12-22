@@ -24,7 +24,7 @@ Upyr runs locally in your menu bar or system tray, with no account or telemetry.
 [Full reference](docs/reference.md) ·
 [Report an issue](https://github.com/dmytro-yemelianov/upyr/issues/new/choose)
 
-**Source version:** v0.6.0 preview. [Published downloads](https://github.com/dmytro-yemelianov/upyr/releases)
+**Source version:** v0.7.0 preview. [Published downloads](https://github.com/dmytro-yemelianov/upyr/releases)
 can lag the source version. macOS is the primary desktop target;
 Windows and Linux/X11 are previews. Current macOS preview bundles are ad-hoc
 signed and not notarized. See [installation notes](docs/reference.md#install-on-macos)
@@ -51,8 +51,8 @@ are protected; ambiguous input can stay unchanged.
 Requires macOS 11+; release bundles support Apple Silicon and Intel.
 **Settings → About → Check for updates** checks GitHub only when clicked and
 links to a newer release for your platform, including previews. Installation
-stays manual; there are no automatic checks. This is an unreleased feature;
-published 0.6.0 builds still use the Releases page directly.
+stays manual; there are no automatic checks. Versions before 0.7.0 do not have
+this button.
 
 ## Everyday controls
 

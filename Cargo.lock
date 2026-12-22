@@ -3685,7 +3685,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "upyr"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3725,18 +3725,18 @@ dependencies = [
 
 [[package]]
 name = "upyr-audio"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "upyr-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "upyr-wasm"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "js-sys",
  "serde",

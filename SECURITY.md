@@ -33,7 +33,7 @@ Text processing is designed to work entirely on the device:
   service.
 - It does not transmit keyboard events, selected text, clipboard contents,
   configuration, or n-gram decisions.
-- The unreleased **Settings → About → Check for updates** action sends an
+- The **Settings → About → Check for updates** action sends an
   unauthenticated HTTPS GET to `api.github.com` only after a click. GitHub sees
   the connection's IP address and an Upyr version User-Agent. The request has
   no user content or device identifier, follows no redirects, and is bounded
