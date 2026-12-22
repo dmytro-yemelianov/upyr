@@ -793,19 +793,43 @@ fn evaluate_single_word(
     // configured floor, as it did while four was the default.
     let mut minimum = configured.max(4);
     let word = sample.inner.physical_word().to_ascii_lowercase();
-    let intended_word = match sample.inner.source_layout() {
-        SystemLayout::English => match mapping {
-            Some(mapping) => upyr_core::convert_with_mapping(
-                &word,
-                upyr_core::Direction::EnglishToUkrainian,
-                mapping,
-            ),
-            None => upyr_core::convert(&word, upyr_core::Direction::EnglishToUkrainian),
-        }
-        .text
-        .to_lowercase(),
+    let ukrainian_reading = match mapping {
+        Some(mapping) => upyr_core::convert_with_mapping(
+            &word,
+            upyr_core::Direction::EnglishToUkrainian,
+            mapping,
+        ),
+        None => upyr_core::convert(&word, upyr_core::Direction::EnglishToUkrainian),
+    }
+    .text
+    .to_lowercase();
+    let source_layout = sample.inner.source_layout();
+    // Closing punctuation does not take a word off the list below: `nfr?` is
+    // `так,`. Only a key that is punctuation on both layouts counts; the `,`
+    // of `he,` is the `б` of `руб`. On the English layout `/`, `$`, `&` and `^`
+    // also type marks in Ukrainian, but a command line is full of them (`wt/`,
+    // `nb$`), so they do not count.
+    let closing = word
+        .chars()
+        .rev()
+        .zip(ukrainian_reading.chars().rev())
+        .take_while(|&(english, ukrainian)| {
+            let intended = match source_layout {
+                SystemLayout::English if matches!(english, '/' | '$' | '&' | '^') => return false,
+                SystemLayout::English => ukrainian,
+                SystemLayout::Ukrainian => english,
+            };
+            !english.is_alphabetic()
+                && !ukrainian.is_alphabetic()
+                && matches!(intended, ',' | '.' | '!' | '?' | ':' | ';')
+        })
+        .count();
+    let intended_word = match source_layout {
+        SystemLayout::English => ukrainian_reading,
         SystemLayout::Ukrainian => word,
     };
+    // Every closing mark is one byte.
+    let listed_word = &intended_word[..intended_word.len() - closing];
     // A leading physical punctuation key can be a Ukrainian initial letter.
     // Keep the normal lexical/model decision, but do not discard a three-letter
     // word such as `;er` -> `жук` before that evidence can be considered.
@@ -835,7 +859,7 @@ fn evaluate_single_word(
     // when its typed form is plausible by itself (`nb` -> `ти`).
     let listed = configured <= 4
         && matches!(
-            intended_word.as_str(),
+            listed_word,
             "am" | "an"
                 | "ok"
                 | "and"
@@ -931,7 +955,9 @@ fn evaluate_single_word(
     } else {
         adjusted = (*prepared).clone();
         adjusted.min_word_length = minimum;
-        adjusted.defer_short_collisions = !listed;
+        // With a closing mark the typed form can be a word or an abbreviation
+        // in its own right (`шт,`, `ШІ,`), so the collision guard stays on.
+        adjusted.defer_short_collisions = !listed || closing > 0;
         &adjusted
     };
     let single_word = upyr_core::WordSample::new(
@@ -1789,6 +1815,159 @@ mod tests {
                 "{word}"
             );
         }
+    }
+
+    /// Reported from a terminal-typing app: `так,` typed on the English layout
+    /// stayed `nfr?`, although `nfr` alone became `так`.
+    #[test]
+    fn a_listed_short_word_keeps_its_place_on_the_list_with_closing_punctuation() {
+        let config = Config::default();
+        let english = SystemLayout::English;
+        let ukrainian = SystemLayout::Ukrainian;
+        let mut failures = Vec::new();
+        for (physical, layout, expected) in [
+            ("nfr?", english, "так,"),
+            ("nfr/", english, "так."),
+            ("nfr!", english, "так!"),
+            ("nfr&", english, "так?"),
+            ("Nfr?", english, "Так,"),
+            ("ys?", english, "ні,"),
+            ("ys/", english, "ні."),
+            ("nfr?/", english, "так,."),
+            ("not?", ukrainian, "not?"),
+            ("ok!", ukrainian, "ok!"),
+        ] {
+            for (path, decision) in [
+                (
+                    "ordinary app",
+                    evaluate_with_mapping(&lone(physical, layout), &config, None),
+                ),
+                (
+                    "terminal",
+                    evaluate_terminal_with_mapping(&lone(physical, layout), &config, None),
+                ),
+            ] {
+                // `/` and `&` are shell syntax, so a terminal leaves them alone.
+                let shell = path == "terminal" && physical.contains(['/', '&']);
+                let expected = (!shell).then(|| format!("{expected} "));
+                if replacement(decision) != expected {
+                    failures.push(format!("{physical} in a {path}"));
+                }
+            }
+            let before_enter = evaluate_line_break_with_mapping(
+                &before_enter(physical, layout),
+                &config,
+                None,
+                false,
+            );
+            if replacement(before_enter).as_deref() != Some(expected) {
+                failures.push(format!("{physical} before Enter"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("; "));
+    }
+
+    /// The same report key by key: `n`, `f`, `r`, Shift+`/`, Space.
+    #[test]
+    fn a_terminal_corrects_a_listed_word_typed_with_a_shifted_closing_key() {
+        let config = Config::default();
+        let mut tracker = AutoWordTracker::default();
+        let mut decision = AutoDecision::Continue;
+        for (key, shifted) in [
+            (Keycode::N, false),
+            (Keycode::F, false),
+            (Keycode::R, false),
+            (Keycode::Slash, true),
+            (Keycode::Space, false),
+        ] {
+            if key != Keycode::Space {
+                tracker.set_source_layout(Some(SystemLayout::English));
+            }
+            decision = match tracker.observe(AutoKeyEvent {
+                timestamp: None,
+                key,
+                shifted,
+            }) {
+                Some(sample) => evaluate_terminal_with_mapping(&sample, &config, None),
+                None => tracker.evaluate_current_partial_with_mapping(&config, None),
+            };
+            if key != Keycode::Space {
+                assert!(matches!(decision, AutoDecision::Continue), "{key:?}");
+            }
+        }
+        let AutoDecision::Correct(correction) = decision else {
+            panic!("{decision:?}")
+        };
+        assert_eq!(correction.expected_source, "nfr? ");
+        assert_eq!(correction.replacement, "так, ");
+    }
+
+    #[test]
+    fn closing_punctuation_does_not_widen_the_terminal_short_word_list() {
+        let config = Config::default();
+        let english = SystemLayout::English;
+        let ukrainian = SystemLayout::Ukrainian;
+        for (physical, layout) in [
+            // Not on the list: the four-letter floor still applies.
+            ("nj?", english),
+            // Shell metacharacters: directories, anchors, globs.
+            ("wt/", english),
+            ("nb/", english),
+            ("yt/", english),
+            ("nb$", english),
+            ("nfr&", english),
+            ("dsl?", english),
+            ("nb!", english),
+            // Ukrainian as intended: `шт,`, `ща,`, `ШІ,`.
+            ("in?", ukrainian),
+            ("of?", ukrainian),
+            ("IS?", ukrainian),
+            ("pf/", english),
+            ("gcb!", english),
+            // A key that is a Ukrainian letter is not closing punctuation:
+            // `руб`, `шею`.
+            ("he,", ukrainian),
+            ("it.", ukrainian),
+            // Paths and punctuation alone.
+            ("./nb/", english),
+            ("nb/x", english),
+            ("?", english),
+            ("?/", english),
+        ] {
+            assert_eq!(
+                replacement(evaluate_terminal_with_mapping(
+                    &lone(physical, layout),
+                    &config,
+                    None
+                )),
+                None,
+                "{physical}"
+            );
+        }
+        let strict = Config {
+            auto_correct_min_word_length: 5,
+            ..Config::default()
+        };
+        assert_eq!(
+            replacement(evaluate_terminal_with_mapping(
+                &lone("nfr?", english),
+                &strict,
+                None
+            )),
+            None
+        );
+        let excepted = Config {
+            auto_correct_exceptions: vec!["nfr".to_owned()],
+            ..Config::default()
+        };
+        assert_eq!(
+            replacement(evaluate_terminal_with_mapping(
+                &lone("nfr?", english),
+                &excepted,
+                None
+            )),
+            None
+        );
     }
 
     #[test]

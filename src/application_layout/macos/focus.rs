@@ -29,6 +29,29 @@ unsafe extern "C" {
     fn CFRunLoopRemoveSource(run_loop: Ref, source: Ref, mode: Ref);
     fn CFRelease(value: Ref);
     fn CFStringCreateWithCString(allocator: Ref, string: *const i8, encoding: u32) -> Ref;
+    fn CFAbsoluteTimeGetCurrent() -> f64;
+    fn CFRunLoopTimerCreate(
+        allocator: Ref,
+        fire_date: f64,
+        interval: f64,
+        flags: usize,
+        order: isize,
+        callout: unsafe extern "C" fn(Ref, *mut c_void),
+        context: *mut TimerContext,
+    ) -> Ref;
+    fn CFRunLoopAddTimer(run_loop: Ref, timer: Ref, mode: Ref);
+    fn CFRunLoopTimerSetNextFireDate(timer: Ref, fire_date: f64);
+    fn CFRunLoopTimerInvalidate(timer: Ref);
+}
+
+/// `CFRunLoopTimerContext`; CoreFoundation copies it on creation.
+#[repr(C)]
+struct TimerContext {
+    version: isize,
+    info: *mut c_void,
+    retain: *const c_void,
+    release: *const c_void,
+    copy_description: *const c_void,
 }
 
 struct Owned(Ref);
@@ -125,6 +148,78 @@ impl Observer {
             _element: element,
             _handler: handler,
         })
+    }
+}
+
+/// Longer than any session: an idle timer waits this long.
+const NEVER: f64 = 1.0e9;
+
+/// A main-run-loop timer that stays idle until [`Timer::fire_in`].
+pub(super) struct Timer {
+    timer: Owned,
+    // Stable address until the timer has been invalidated.
+    _handler: Box<Handler>,
+}
+
+unsafe extern "C" fn fired(_: Ref, context: *mut c_void) {
+    if objc2::MainThreadMarker::new().is_none() || context.is_null() {
+        return;
+    }
+    let handler = unsafe { &*context.cast::<Handler>() };
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (handler.0)())).is_err() {
+        tracing::error!("application focus timer recovered from a panic");
+    }
+}
+
+impl Timer {
+    pub(super) fn new(handler: impl Fn() + 'static) -> Option<Self> {
+        let mut handler = Box::new(Handler(Box::new(handler)));
+        let mut context = TimerContext {
+            version: 0,
+            info: (&raw mut *handler).cast(),
+            retain: ptr::null(),
+            release: ptr::null(),
+            copy_description: ptr::null(),
+        };
+        // Repeating, so that it stays valid after it fires; both the first
+        // fire date and the interval are out of reach until `fire_in`.
+        let timer = Owned::new(unsafe {
+            CFRunLoopTimerCreate(
+                ptr::null(),
+                CFAbsoluteTimeGetCurrent() + NEVER,
+                NEVER,
+                0,
+                0,
+                fired,
+                &raw mut context,
+            )
+        })?;
+        unsafe { CFRunLoopAddTimer(CFRunLoopGetMain(), timer.0, kCFRunLoopCommonModes) };
+        Some(Self {
+            timer,
+            _handler: handler,
+        })
+    }
+
+    pub(super) fn fire_in(&self, delay: std::time::Duration) {
+        unsafe {
+            CFRunLoopTimerSetNextFireDate(
+                self.timer.0,
+                CFAbsoluteTimeGetCurrent() + delay.as_secs_f64(),
+            );
+        }
+    }
+
+    pub(super) fn cancel(&self) {
+        unsafe { CFRunLoopTimerSetNextFireDate(self.timer.0, CFAbsoluteTimeGetCurrent() + NEVER) };
+    }
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        // Created, fired and dropped on the main thread. Invalidation removes
+        // the timer from the run loop before its context is freed.
+        unsafe { CFRunLoopTimerInvalidate(self.timer.0) };
     }
 }
 

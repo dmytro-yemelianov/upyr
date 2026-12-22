@@ -58,6 +58,18 @@ change between minor releases while the version is below 1.0.
   correction edits the text are now held and replayed after the corrected
   word, so fast typing no longer lands inside the edit.
 
+- In terminal-typing apps, and before Enter in every app, a listed short word
+  is corrected with closing punctuation too: `nfr?` becomes `так,`, as `nfr`
+  already became `так`. This covers keys that are punctuation on both layouts,
+  except `/`, `$`, `&` and `^` on the English layout, which belong to paths and
+  commands (`wt/`, `nb$`). Forms that are plausible as typed (`nb!`, `шт,`) and
+  words outside the list are left alone.
+
+- macOS application rules no longer miss a panel that opens while
+  Accessibility cannot yet say who holds keyboard focus, as happened with
+  Raycast after Command+Space, also when the app underneath has a rule of its
+  own. Focus is read again 60, 180 and 420 ms after the notification.
+
 - macOS application rules also follow keyboard focus in nonactivating panels.
   `upyr doctor` reports Secure Input separately from Accessibility permission.
 
