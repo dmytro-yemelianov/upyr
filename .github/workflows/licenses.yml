@@ -35,6 +35,10 @@ jobs:
         run: |
           set -o pipefail
           cargo deny --workspace --all-features --locked check licenses sources 2>&1 | tee dependency-licenses.log
+      - name: Check that THIRD_PARTY_LICENSES.md matches Cargo.lock
+        run: |
+          cargo install cargo-about --version 0.8.4 --locked
+          tools/generate_licenses.sh --check
       - name: Preserve policy results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

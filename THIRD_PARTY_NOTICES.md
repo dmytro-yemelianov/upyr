@@ -1,5 +1,8 @@
 # Third-party notices
 
+The licenses of the Rust libraries are in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
 ## Punto Switcher rule data
 
 The complete tables in `crates/upyr-core/assets/punto/` come from Punto Switcher

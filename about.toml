@@ -1,0 +1,23 @@
+# Input for THIRD_PARTY_LICENSES.md; see tools/generate_licenses.sh.
+# Keep the licenses in step with deny.toml.
+accepted = [
+    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0",
+    "ISC", "Zlib", "Unicode-3.0", "CC0-1.0", "Unlicense",
+]
+targets = [
+    "aarch64-apple-darwin", "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu",
+]
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+# Use only the files in the crates, so the result does not depend on a service.
+no-clearly-defined = true
+
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]
+
+[epaint_default_fonts]
+accepted = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+[option-ext]
+accepted = ["MPL-2.0"]

@@ -44,7 +44,7 @@ New-Item $Stage -ItemType Directory -Force | Out-Null
 Copy-Item $Cli $Stage
 Copy-Item $Background $Stage
 Copy-Item $Settings $Stage
-Copy-Item (Join-Path $Root "LICENSE"), (Join-Path $Root "README.md"), (Join-Path $Root "THIRD_PARTY_NOTICES.md") $Stage
+Copy-Item (Join-Path $Root "LICENSE"), (Join-Path $Root "README.md"), (Join-Path $Root "THIRD_PARTY_NOTICES.md"), (Join-Path $Root "THIRD_PARTY_LICENSES.md") $Stage
 
 $Zip = "$Stage.zip"
 Remove-Item $Zip -Force -ErrorAction SilentlyContinue
