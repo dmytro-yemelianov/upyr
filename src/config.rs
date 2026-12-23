@@ -678,6 +678,13 @@ const fn is_true(value: &bool) -> bool {
 }
 
 fn write_config_file(path: &Path, source: &[u8], overwrite: bool) -> Result<()> {
+    // Keep a symlinked configuration (dotfiles) and replace the file it names.
+    let target = fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        .then(|| fs::canonicalize(path))
+        .transpose()
+        .with_context(|| format!("the link at {} leads nowhere", path.display()))?;
+    let path = target.as_deref().unwrap_or(path);
     let parent = path
         .parent()
         .context("the configuration path has no parent directory")?;
@@ -1305,6 +1312,30 @@ mod tests {
 
         write_config_file(&path, b"second", true).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"second");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_a_symlinked_config_and_updates_its_target() {
+        use std::os::unix::fs::symlink;
+
+        let directory = env::temp_dir().join(format!("upyr-config-link-test-{}", process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(directory.join("dotfiles")).unwrap();
+        let target = directory.join("dotfiles/upyr.toml");
+        let link = directory.join("config.toml");
+        fs::write(&target, b"first").unwrap();
+        // Relative, as dotfile managers create them.
+        symlink("dotfiles/upyr.toml", &link).unwrap();
+
+        write_config_file(&link, b"second", true).unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+
+        fs::remove_file(&target).unwrap();
+        assert!(write_config_file(&link, b"third", true).is_err());
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
         fs::remove_dir_all(directory).unwrap();
     }
 

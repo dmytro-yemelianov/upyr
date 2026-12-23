@@ -24,6 +24,8 @@ SUBSECTION_HEADER = re.compile(r"^### (?P<title>.+)$")
 REFERENCE_LINK = re.compile(r"^\[(?P<label>[^\]]+)\]:\s*(?P<url>\S+)\s*$")
 INLINE_CODE = re.compile(r"`([^`]+)`")
 INLINE_LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+# A web address, or a path or anchor on this site: no other scheme or host.
+SAFE_TARGET = re.compile(r"https?://|(?!//)[^:]*$", re.IGNORECASE)
 
 
 class Release:
@@ -94,7 +96,8 @@ def parse_changelog(text: str) -> list[Release]:
 
 
 def render_inline(text: str) -> str:
-    escaped = html.escape(text, quote=False)
+    # Quotes too: a link target below is written inside an attribute.
+    escaped = html.escape(text)
 
     def code_sub(match: re.Match[str]) -> str:
         return f"<code>{match.group(1)}</code>"
@@ -102,6 +105,8 @@ def render_inline(text: str) -> str:
     escaped = INLINE_CODE.sub(code_sub, escaped)
 
     def link_sub(match: re.Match[str]) -> str:
+        if not SAFE_TARGET.match(match.group(2)):
+            return match.group(0)
         return f'<a class="text-link" href="{match.group(2)}">{match.group(1)}</a>'
 
     return INLINE_LINK.sub(link_sub, escaped)
@@ -133,7 +138,7 @@ def render_release(release: Release) -> str:
         parts.append("</div>")
 
     parts.append('</details>')
-    if release.url and not release.is_unreleased:
+    if release.url and SAFE_TARGET.match(release.url) and not release.is_unreleased:
         parts.append('<div class="release-actions">')
         parts.append(
             f'<a class="button button-ghost" href="{html.escape(release.url)}">'

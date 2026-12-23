@@ -52,6 +52,6 @@ jobs:
       - name: Verify bilingual product tour and model trace
         run: python3 tools/check_site_content.py
       - name: Test site contracts
-        run: python3 -m unittest tools.test_check_site_content tools.test_check_privacy
+        run: python3 -m unittest tools.test_check_site_content tools.test_check_privacy tools.test_generate_releases_page
       - name: Verify non-tracking site resources
         run: python3 tools/check_privacy.py

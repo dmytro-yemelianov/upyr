@@ -85,6 +85,7 @@ fn background_executable() -> Result<PathBuf> {
 mod platform {
     use std::{
         env, fs,
+        io::Write,
         path::{Path, PathBuf},
     };
 
@@ -206,8 +207,24 @@ mod platform {
                 )
             })?;
         }
-        fs::write(&path, contents)
+        write_launch_agent(&path, &contents)
             .with_context(|| format!("failed to write LaunchAgent at {}", path.display()))
+    }
+
+    /// Writes beside the LaunchAgent and renames it into place: a truncated
+    /// one would count as broken, and `enable` refuses to overwrite that.
+    fn write_launch_agent(path: &Path, contents: &str) -> std::io::Result<()> {
+        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+        let result = fs::File::create(&temporary)
+            .and_then(|mut file| {
+                file.write_all(contents.as_bytes())?;
+                file.sync_all()
+            })
+            .and_then(|()| fs::rename(&temporary, path));
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
     }
 
     pub fn disable() -> Result<()> {
@@ -639,6 +656,28 @@ mod platform {
                 inspect_launch_agent(&malformed, &installation, |_| true),
                 LaunchAgentInspection::Broken(_)
             ));
+        }
+
+        #[test]
+        fn a_launch_agent_is_replaced_whole_or_not_at_all() {
+            let directory =
+                std::env::temp_dir().join(format!("upyr-launch-agent-{}", std::process::id()));
+            fs::create_dir_all(&directory).unwrap();
+            let path = directory.join("agent.plist");
+            fs::write(&path, "old").unwrap();
+            write_launch_agent(&path, "new").unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+            // The rename fails: the target is a directory with contents.
+            let blocked = directory.join("blocked.plist");
+            fs::create_dir_all(blocked.join("child")).unwrap();
+            assert!(write_launch_agent(&blocked, "new").is_err());
+            let mut left: Vec<_> = fs::read_dir(&directory)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            left.sort();
+            assert_eq!(left, ["agent.plist", "blocked.plist"]);
+            fs::remove_dir_all(&directory).unwrap();
         }
 
         #[test]
