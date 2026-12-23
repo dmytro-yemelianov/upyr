@@ -349,6 +349,8 @@ pub fn run(config: Config, hotkey_override: Option<String>) -> Result<()> {
         globe_generation: 0,
     };
     #[cfg(target_os = "macos")]
+    crate::system_layout::watch_installed_layouts();
+    #[cfg(target_os = "macos")]
     app.refresh_globe_monitor();
     #[cfg(target_os = "macos")]
     app.refresh_application_layout_monitor();

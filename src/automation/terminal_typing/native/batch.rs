@@ -851,9 +851,39 @@ pub(super) fn release(
     })
 }
 
+/// The active layout, as the commit handshake reads and restores it.
+trait LayoutSource {
+    fn current(&self) -> Option<String>;
+    fn select(&self, id: &str) -> Result<()>;
+}
+
+struct SystemSource;
+
+impl LayoutSource for SystemSource {
+    fn current(&self) -> Option<String> {
+        objc2::MainThreadMarker::new()
+            .and_then(|_| crate::system_layout::current().ok().flatten())
+            .map(|source| source.source_id)
+    }
+
+    fn select(&self, id: &str) -> Result<()> {
+        crate::system_layout::select_source(id).map(|_| ())
+    }
+}
+
 fn await_commit(result: mpsc::Receiver<Reply>, on_ready: impl FnOnce() -> bool) -> Result<bool> {
+    await_commit_with(result, on_ready, &SystemSource)
+}
+
+fn await_commit_with(
+    result: mpsc::Receiver<Reply>,
+    on_ready: impl FnOnce() -> bool,
+    layout: &impl LayoutSource,
+) -> Result<bool> {
     let deadline = Instant::now() + Duration::from_millis(350);
     let mut on_ready = Some(on_ready);
+    // The layouts before and after `on_ready` switched them.
+    let mut switched: Option<(String, String)> = None;
     loop {
         match result
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -861,16 +891,16 @@ fn await_commit(result: mpsc::Receiver<Reply>, on_ready: impl FnOnce() -> bool) 
         {
             Reply::Ready(commit) => {
                 if let Some(on_ready) = on_ready.take() {
-                    let source = || {
-                        objc2::MainThreadMarker::new()
-                            .and_then(|_| crate::system_layout::current().ok().flatten())
-                            .map(|s| s.source_id)
-                    };
-                    let before = source();
+                    let before = layout.current();
                     let previous = crate::system_layout::current_key_text_map();
                     let accepted = on_ready();
                     let through = event_time_now();
-                    let after = source();
+                    let after = layout.current();
+                    if let (Some(before), Some(after)) = (&before, &after) {
+                        if before != after {
+                            switched = Some((before.clone(), after.clone()));
+                        }
+                    }
                     let translation = (accepted && before.is_some() && before != after)
                         .then(|| {
                             let text = crate::system_layout::current_key_text_map()?;
@@ -889,8 +919,38 @@ fn await_commit(result: mpsc::Receiver<Reply>, on_ready: impl FnOnce() -> bool) 
                     });
                 }
             }
-            Reply::Complete(applied) => return Ok(applied),
+            Reply::Complete(applied) => {
+                // The switch outlasted the worker's wait, so the text stayed as
+                // typed: the layout must stay too. A layout chosen since then
+                // is the user's own.
+                if let Some((before, after)) = switched.filter(|_| !applied) {
+                    if layout.current().as_ref() == Some(&after) {
+                        tracing::debug!("restoring the layout of an edit that was not applied");
+                        if let Err(error) = layout.select(&before) {
+                            tracing::warn!(%error, "could not restore the keyboard layout");
+                        }
+                    }
+                }
+                return Ok(applied);
+            }
         }
+    }
+}
+
+/// The tap callback and the worker loop both reach the state through this one
+/// pointer, on the worker thread and never at the same time: the callback runs
+/// only inside `CFRunLoopRunInMode`, where the loop holds no reference.
+struct TapState(*mut State);
+
+impl TapState {
+    fn new(state: State) -> Self {
+        Self(Box::into_raw(Box::new(state)))
+    }
+}
+
+impl Drop for TapState {
+    fn drop(&mut self) {
+        drop(unsafe { Box::from_raw(self.0) });
     }
 }
 
@@ -900,7 +960,8 @@ fn run(
     ready: mpsc::Sender<std::result::Result<Ready, String>>,
     line_break: SharedArm,
 ) -> Result<()> {
-    let mut state = Box::new(State {
+    // Declared before the tap, so it is freed after the tap is gone.
+    let shared = TapState::new(State {
         target_pid,
         job: None,
         disabled: false,
@@ -913,14 +974,7 @@ fn run(
         .into_iter()
         .fold(0_u64, |mask, kind| mask | (1 << kind));
     let tap = Owned::new(unsafe {
-        CGEventTapCreateForPid(
-            target_pid,
-            0,
-            0,
-            mask,
-            deliver,
-            std::ptr::from_mut(&mut *state).cast(),
-        )
+        CGEventTapCreateForPid(target_pid, 0, 0, mask, deliver, shared.0.cast())
     })
     .context("could not guard the terminal process's event stream")?;
     let source = Owned::new(unsafe { CFMachPortCreateRunLoopSource(std::ptr::null(), tap.0, 0) })
@@ -932,6 +986,8 @@ fn run(
     }
     let _ = ready.send(Ok(Ready(Owned(unsafe { CFRetain(run_loop) }))));
     'worker: loop {
+        // Not used past the run loop call below, which runs the callback.
+        let state = unsafe { &mut *shared.0 };
         loop {
             match commands.try_recv() {
                 Ok(Command::Source(source)) => {
@@ -1019,6 +1075,7 @@ fn run(
         CFRunLoopRemoveSource(run_loop, source.0, kCFRunLoopDefaultMode);
         CFMachPortInvalidate(tap.0);
     }
+    let state = unsafe { &mut *shared.0 };
     // A timed-out trigger never performs an edit. Return every retained user
     // event after removing the tap rather than dropping any part of their input.
     if let Some(mut job) = state.job.take() {
@@ -1296,6 +1353,69 @@ mod tests {
             .unwrap()
         );
         target.join().unwrap();
+    }
+
+    struct FakeLayout(RefCell<String>);
+
+    impl LayoutSource for FakeLayout {
+        fn current(&self) -> Option<String> {
+            Some(self.0.borrow().clone())
+        }
+        fn select(&self, id: &str) -> Result<()> {
+            *self.0.borrow_mut() = id.to_owned();
+            Ok(())
+        }
+    }
+
+    /// The layout after an edit that switches English to Ukrainian; the user
+    /// may choose another one before the worker reports the result.
+    fn layout_after(applied: bool, user_choice: Option<&str>) -> String {
+        let layout = FakeLayout(RefCell::new("english".into()));
+        let (sender, receiver) = mpsc::channel();
+        let (commit, _acknowledgement) = mpsc::channel();
+        sender.send(Reply::Ready(commit)).unwrap();
+        sender.send(Reply::Complete(applied)).unwrap();
+        let result = await_commit_with(
+            receiver,
+            || {
+                layout.select("ukrainian").unwrap();
+                true
+            },
+            &UserChoice {
+                layout: &layout,
+                choice: user_choice,
+                reads: std::cell::Cell::new(0),
+            },
+        );
+        assert_eq!(result.unwrap(), applied);
+        layout.0.into_inner()
+    }
+
+    /// Applies the user's choice before the read that follows the result.
+    struct UserChoice<'a> {
+        layout: &'a FakeLayout,
+        choice: Option<&'a str>,
+        reads: std::cell::Cell<u32>,
+    }
+
+    impl LayoutSource for UserChoice<'_> {
+        fn current(&self) -> Option<String> {
+            self.reads.set(self.reads.get() + 1);
+            if let Some(choice) = self.choice.filter(|_| self.reads.get() == 3) {
+                self.layout.select(choice).unwrap();
+            }
+            self.layout.current()
+        }
+        fn select(&self, id: &str) -> Result<()> {
+            self.layout.select(id)
+        }
+    }
+
+    #[test]
+    fn a_dropped_edit_restores_the_layout_it_switched() {
+        assert_eq!(layout_after(true, None), "ukrainian");
+        assert_eq!(layout_after(false, None), "english");
+        assert_eq!(layout_after(false, Some("polish")), "polish");
     }
 
     #[test]

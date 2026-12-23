@@ -6,6 +6,14 @@ change between minor releases while the version is below 1.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: when a terminal correction is dropped after the layout has already
+  switched, the previous layout returns, so the next word is not typed in the
+  wrong one.
+- macOS: a keyboard layout added or removed in System Settings applies to
+  corrections without restarting Upyr.
+
 ### Planned
 
 - Notarized Developer ID distribution for macOS.
