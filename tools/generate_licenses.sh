@@ -11,6 +11,8 @@ if [ "${1:-}" = "--check" ]; then
 fi
 cargo about generate --locked --workspace about.hbs -o "$OUT"
 if [ "${1:-}" = "--check" ]; then
-    diff -u THIRD_PARTY_LICENSES.md "$OUT" ||
+    # -B: miniz_oxide has two MIT files that differ by a blank line, and which
+    # one is used depends on the file system.
+    diff -uB THIRD_PARTY_LICENSES.md "$OUT" ||
         { echo "run tools/generate_licenses.sh and commit the result" >&2; exit 1; }
 fi
