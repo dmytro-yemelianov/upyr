@@ -1722,8 +1722,13 @@ mod tests {
     fn terminals_and_enter_keep_their_own_short_word_list() {
         let config = Config::default();
         let english = SystemLayout::English;
-        for (word, expected) in [("nb", "ти"), ("dsl", "від"), ("dct", "все"), ("dcs", "всі")]
-        {
+        for (word, expected) in [
+            ("nb", "ти"),
+            ("dsl", "від"),
+            ("dct", "все"),
+            ("dcs", "всі"),
+            ("nj", "то"),
+        ] {
             assert_eq!(
                 replacement(evaluate_terminal_with_mapping(
                     &lone(word, english),
@@ -1747,7 +1752,7 @@ mod tests {
         }
         // A terminal is where short Latin tokens live. Words outside its own
         // list keep the four-letter floor there, as before the default changed.
-        for word in ["nt", "pf", "nj", "xb", "gj", "gcb", "gsh", "}}", "};"] {
+        for word in ["nt", "pf", "ij", "xb", "gj", "gcb", "gsh", "}}", "};"] {
             assert_eq!(
                 replacement(evaluate_terminal_with_mapping(
                     &lone(word, english),
@@ -1763,6 +1768,18 @@ mod tests {
             Some("то "),
             "the same word in an ordinary app"
         );
+        // Still an argument on a command line.
+        for (word, line) in [("nj", "cd nj "), ("nj", "git checkout nj ")] {
+            assert_eq!(
+                replacement(evaluate_terminal_with_mapping(
+                    &terminal_sample(word, line, english),
+                    &config,
+                    None
+                )),
+                None,
+                "{line}"
+            );
+        }
         // Words that were never on that list stay guarded there too.
         for word in ["db", "vb", "ps", "]]", "-lt"] {
             assert_eq!(
@@ -1869,7 +1886,7 @@ mod tests {
         let ukrainian = SystemLayout::Ukrainian;
         for (physical, layout) in [
             // Not on the list: the four-letter floor still applies.
-            ("nj?", english),
+            ("gj?", english),
             // Shell metacharacters: directories, anchors, globs.
             ("wt/", english),
             ("nb/", english),

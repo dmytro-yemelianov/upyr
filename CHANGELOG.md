@@ -6,6 +6,10 @@ change between minor releases while the version is below 1.0.
 
 ## [Unreleased]
 
+### Added
+
+- `nj` becomes `то` in terminals, as it does in other apps.
+
 ### Changed
 
 - Linux packages no longer contain unused Wayland code, including an
