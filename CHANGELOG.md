@@ -6,6 +6,11 @@ change between minor releases while the version is below 1.0.
 
 ## [Unreleased]
 
+### Changed
+
+- Linux packages no longer contain unused Wayland code, including an
+  LGPL-licensed KDE protocol. Upyr continues to use X11 on Linux.
+
 ### Planned
 
 - Notarized Developer ID distribution for macOS.
