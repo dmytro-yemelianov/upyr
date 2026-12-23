@@ -73,6 +73,15 @@ SOURCE_PATTERNS = {
     "native socket API": re.compile(r"\b(?:std::net|TcpStream|UdpSocket|ToSocketAddrs)\b"),
     "HTTP client API": re.compile(r"\b(?:reqwest|ureq|hyper|isahc|ehttp|curl)::"),
     "telemetry SDK API": re.compile(r"\b(?:sentry|opentelemetry|posthog|segment|datadog|newrelic)::"),
+    "system network API": re.compile(
+        r"\b(?:NSURLSession|NSURLConnection|NSURLRequest|CFHTTPMessage\w*|CFStreamCreatePairWithSocket\w*"
+        r"|nw_connection_\w+|WinHttp\w*|InternetOpen\w*|WSAStartup)\b"
+    ),
+    "network command": re.compile(
+        r"""\bCommand::new\(\s*"(?:[^"]*/)?(?:curl|wget|nc|ncat|ssh|scp|ftp|telnet|osascript"""
+        r"""|powershell|pwsh)(?:\.exe)?"\s*\)""",
+        re.IGNORECASE,
+    ),
 }
 WEB_CODE_PATTERNS = {
     "fetch": re.compile(r"\bfetch\s*\("),
@@ -91,6 +100,13 @@ WEB_CODE_PATTERNS = {
         r"\bcreateElement\s*\(\s*['\"](?:script|img|iframe|link|audio|video|source|track|embed|object)['\"]",
         re.IGNORECASE,
     ),
+    "image request": re.compile(r"\bnew\s+Image\b"),
+    "external module import": re.compile(
+        r"""\b(?:import\s*\(\s*|import\s+|from\s+)['"`](?:https?:)?//""", re.IGNORECASE
+    ),
+    "external resource assignment": re.compile(
+        r"""\.(?:src|srcset|poster)\s*=\s*['"`](?:https?:)?//""", re.IGNORECASE
+    ),
 }
 EXTERNAL_CSS_RESOURCE = re.compile(
     r"(?:@import\s+(?:url\()?\s*['\"]?(?:https?:)?//|url\(\s*['\"]?(?:https?:)?//)",
@@ -108,6 +124,8 @@ SENSITIVE_LOG_FIELD = re.compile(
     re.IGNORECASE,
 )
 STRING_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"')
+# `{text}` or `{text:?}` inside a format string logs the variable itself.
+INLINE_CAPTURE = re.compile(r"\{\s*([A-Za-z_]\w*)\s*(?::[^{}]*)?\}")
 REQUIRED_CSP = {
     "default-src": ("'self'",),
     # 'self' (not 'none') exists solely so the bundled WASM loader under
@@ -117,6 +135,16 @@ REQUIRED_CSP = {
     "object-src": ("'none'",),
     "base-uri": ("'none'",),
     "form-action": ("'none'",),
+    "script-src": ("'self'",),
+    "style-src": ("'self'",),
+    "img-src": ("'self'", "data:"),
+}
+# Other exact values a page may use instead.
+ALTERNATIVE_CSP = {
+    # Pages without the WASM demo can forbid connections entirely.
+    "connect-src": ("'none'",),
+    # Compiling the bundled WASM demo; this does not allow `eval`.
+    "script-src": ("'self'", "'wasm-unsafe-eval'"),
 }
 
 
@@ -180,7 +208,11 @@ def package_names() -> set[str]:
 
 def sensitive_log_field(body: str) -> str | None:
     """Return a typed-data field referenced by a log macro body, if any."""
-    match = SENSITIVE_LOG_FIELD.search(STRING_LITERAL.sub("", body))
+    def captures(literal: re.Match[str]) -> str:
+        text = literal.group(0).replace("{{", "").replace("}}", "")
+        return " " + " ".join(INLINE_CAPTURE.findall(text)) + " "
+
+    match = SENSITIVE_LOG_FIELD.search(STRING_LITERAL.sub(captures, body))
     return match.group(0) if match else None
 
 
@@ -259,8 +291,7 @@ def validate_csp(policy: str, relative: Path) -> list[str]:
         expected = f"{name} {' '.join(required_sources)}"
         if actual_sources is None:
             errors.append(f"{relative}: CSP is missing `{expected}`")
-        elif name == "connect-src" and actual_sources == ("'none'",):
-            # Pages without the WASM demo can forbid connections entirely.
+        elif actual_sources == ALTERNATIVE_CSP.get(name):
             continue
         elif actual_sources != required_sources:
             actual = " ".join(actual_sources) or "<empty>"

@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from tools.check_privacy import (
     ALLOWED_PRE_RENDERED_AUDIO_ROOT,
+    SOURCE_PATTERNS,
     WEB_CODE_PATTERNS,
     approved_network_reference,
     pre_rendered_audio_files,
@@ -17,7 +18,7 @@ from tools.check_privacy import (
 
 VALID_POLICY = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; "
-    "object-src 'none'; base-uri 'none'; form-action 'none'"
+    "object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self'; img-src 'self' data:"
 )
 
 
@@ -45,7 +46,26 @@ class ContentSecurityPolicyTests(unittest.TestCase):
         self.assertTrue(any("CSP is missing `form-action 'none'`" in error for error in errors))
 
 
+    def test_rejects_looser_script_style_and_image_sources(self) -> None:
+        for current, looser in (
+            ("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
+            ("style-src 'self'", "style-src 'self' https://example.com"),
+            ("img-src 'self' data:", "img-src *"),
+            ("; img-src 'self' data:", ""),
+        ):
+            policy = VALID_POLICY.replace(current, looser)
+            self.assertNotEqual(validate_csp(policy, Path("site/index.html")), [], looser)
+
+
 class SensitiveLoggingTests(unittest.TestCase):
+    def test_rejects_a_field_captured_by_the_format_string(self) -> None:
+        self.assertEqual(sensitive_log_field('info!("captured {text}");'), "text")
+        self.assertEqual(sensitive_log_field('info!("captured {word:?} now");'), "word")
+
+    def test_allows_the_same_word_as_prose_or_escaped_braces(self) -> None:
+        self.assertIsNone(sensitive_log_field('info!("no text for {count} edits");'))
+        self.assertIsNone(sensitive_log_field('info!("literal {{text}}");'))
+
     def test_rejects_exact_physical_key_fields(self) -> None:
         self.assertEqual(sensitive_log_field('debug!(?key, "playback failed");'), "key")
         self.assertEqual(
@@ -96,6 +116,31 @@ class BrowserPrivacyApiTests(unittest.TestCase):
     def test_rejects_webrtc_even_with_connect_src_none(self) -> None:
         pattern = WEB_CODE_PATTERNS["WebRTC API"]
         self.assertIsNotNone(pattern.search("new RTCPeerConnection()"))
+
+
+    def test_rejects_requests_made_through_resources_and_imports(self) -> None:
+        for label, code in (
+            ("image request", 'new Image().src = "/pixel"'),
+            ("external module import", 'await import("https://example.com/a.js")'),
+            ("external module import", "import x from '//example.com/a.js'"),
+            ("external resource assignment", "element.src = `https://example.com/a`"),
+        ):
+            self.assertIsNotNone(WEB_CODE_PATTERNS[label].search(code), code)
+        self.assertIsNone(WEB_CODE_PATTERNS["external module import"].search(
+            'import init from "./wasm/upyr_wasm.js"'))
+
+
+class NativeNetworkTests(unittest.TestCase):
+    def test_rejects_system_network_apis_and_commands(self) -> None:
+        for label, code in (
+            ("system network API", "NSURLSession::sharedSession()"),
+            ("system network API", "WinHttpOpen(ptr)"),
+            ("network command", 'Command::new("curl")'),
+            ("network command", 'Command::new( "/usr/bin/curl" )'),
+            ("network command", 'Command::new("powershell.exe")'),
+        ):
+            self.assertIsNotNone(SOURCE_PATTERNS[label].search(code), code)
+        self.assertIsNone(SOURCE_PATTERNS["network command"].search('Command::new("setxkbmap")'))
 
 
 class ManualUpdateExceptionTests(unittest.TestCase):

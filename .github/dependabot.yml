@@ -27,6 +27,22 @@ updates:
       prefix: deps
       include: scope
 
+  - package-ecosystem: npm
+    directory: "/tools/site-deploy"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:45"
+      timezone: Europe/Kyiv
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    assignees:
+      - dmytro-yemelianov
+    commit-message:
+      prefix: deps
+      include: scope
+
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

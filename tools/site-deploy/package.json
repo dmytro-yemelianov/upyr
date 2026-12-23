@@ -1,0 +1,9 @@
+{
+  "name": "upyr-site-deploy",
+  "private": true,
+  "description": "Pins the tool that publishes upyr.org. Installed with npm ci by deploy-site.yml.",
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

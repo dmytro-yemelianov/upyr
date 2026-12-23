@@ -13,6 +13,9 @@ change between minor releases while the version is below 1.0.
   wrong one.
 - macOS: a keyboard layout added or removed in System Settings applies to
   corrections without restarting Upyr.
+- Saving settings keeps a symlinked `config.toml` and updates the file it points
+  to.
+- macOS: an interrupted write no longer leaves a broken login item.
 
 ### Planned
 

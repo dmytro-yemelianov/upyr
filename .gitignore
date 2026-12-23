@@ -4,6 +4,7 @@
 /.wrangler/
 /site/wasm/
 /site/releases.html
+/tools/site-deploy/node_modules/
 __pycache__/
 *.log
 .DS_Store
