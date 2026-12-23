@@ -36,6 +36,9 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: self-audit
+      # The cache holds all of target/, with the evidence of the run that saved it.
+      - name: Remove evidence restored from the cache
+        run: rm -rf target/self-audit
       - name: Install system dependencies
         run: |
           sudo apt-get update
