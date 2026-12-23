@@ -24,7 +24,7 @@ Upyr runs locally in your menu bar or system tray, with no account or telemetry.
 [Full reference](docs/reference.md) ·
 [Report an issue](https://github.com/dmytro-yemelianov/upyr/issues/new/choose)
 
-**Source version:** v0.7.1 preview. [Published downloads](https://github.com/dmytro-yemelianov/upyr/releases)
+**Source version:** v0.7.2 preview. [Published downloads](https://github.com/dmytro-yemelianov/upyr/releases)
 can lag the source version. macOS is the primary desktop target;
 Windows and Linux/X11 are previews. Current macOS preview bundles are ad-hoc
 signed and not notarized. See [installation notes](docs/reference.md#install-on-macos)

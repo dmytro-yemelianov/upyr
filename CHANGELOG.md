@@ -6,6 +6,16 @@ change between minor releases while the version is below 1.0.
 
 ## [Unreleased]
 
+### Planned
+
+- Notarized Developer ID distribution for macOS.
+- Broader Windows and Linux desktop validation.
+- Browser adapter and npm delivery for `upyr-wasm`.
+
+## [0.7.2] - 2026-12-23
+
+Correction on Enter in macOS terminals, and Linux packages without Wayland code.
+
 ### Added
 
 - `nj` becomes `то` in terminals, as it does in other apps.
@@ -16,12 +26,6 @@ change between minor releases while the version is below 1.0.
 
 - Linux packages no longer contain unused Wayland code, including an
   LGPL-licensed KDE protocol. Upyr continues to use X11 on Linux.
-
-### Planned
-
-- Notarized Developer ID distribution for macOS.
-- Broader Windows and Linux desktop validation.
-- Browser adapter and npm delivery for `upyr-wasm`.
 
 ## [0.7.1] - 2026-12-23
 

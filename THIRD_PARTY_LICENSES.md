@@ -1539,7 +1539,7 @@ third-party/chromium/LICENSE.
 
 ## MIT License
 
-- upyr-audio 0.7.1 — https://github.com/dmytro-yemelianov/upyr
+- upyr-audio 0.7.2 — https://github.com/dmytro-yemelianov/upyr
 
 ~~~text
 # Third-party notices
@@ -4596,7 +4596,7 @@ SOFTWARE.
 
 ## MIT License
 
-- upyr 0.7.1 — https://github.com/dmytro-yemelianov/upyr
+- upyr 0.7.2 — https://github.com/dmytro-yemelianov/upyr
 
 ~~~text
 MIT License
@@ -4625,8 +4625,8 @@ SOFTWARE.
 
 ## MIT License
 
-- upyr-core 0.7.1 — https://github.com/dmytro-yemelianov/upyr
-- upyr-wasm 0.7.1 — https://github.com/dmytro-yemelianov/upyr
+- upyr-core 0.7.2 — https://github.com/dmytro-yemelianov/upyr
+- upyr-wasm 0.7.2 — https://github.com/dmytro-yemelianov/upyr
 - egui-winit 0.32.3 — https://github.com/emilk/egui/tree/main/crates/egui-winit
 - accesskit 0.19.0 — https://github.com/AccessKit/accesskit
 - accesskit_atspi_common 0.12.0 — https://github.com/AccessKit/accesskit
