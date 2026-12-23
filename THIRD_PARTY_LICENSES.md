@@ -1761,7 +1761,6 @@ DEALINGS IN THE SOFTWARE.
 
 - cfg-if 1.0.4 — https://github.com/rust-lang/cfg-if
 - js-sys 0.3.103 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
-- scoped-tls 1.0.1 — https://github.com/alexcrichton/scoped-tls
 - wasm-bindgen-macro-support 0.2.126 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support
 - wasm-bindgen-macro 0.2.126 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
 - wasm-bindgen-shared 0.2.126 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
@@ -1959,42 +1958,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
-~~~
-
-## MIT License
-
-- wayland-backend 0.3.15 — https://github.com/smithay/wayland-rs
-- wayland-client 0.31.14 — https://github.com/smithay/wayland-rs
-- wayland-cursor 0.31.14 — https://github.com/smithay/wayland-rs
-- wayland-protocols-experimental 20250721.0.1 — https://github.com/smithay/wayland-rs
-- wayland-protocols-misc 0.3.12 — https://github.com/smithay/wayland-rs
-- wayland-protocols-plasma 0.3.12 — https://github.com/smithay/wayland-rs
-- wayland-protocols-wlr 0.3.12 — https://github.com/smithay/wayland-rs
-- wayland-protocols 0.32.12 — https://github.com/smithay/wayland-rs
-- wayland-scanner 0.31.11 — https://github.com/smithay/wayland-rs
-- wayland-sys 0.31.11 — https://github.com/smithay/wayland-rs
-
-~~~text
-Copyright (c) 2015 Elinor Berger
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 ~~~
 
@@ -2895,33 +2858,6 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-- smithay-clipboard 0.7.3 — https://github.com/smithay/smithay-clipboard
-
-~~~text
-Copyright (c) 2018 Lucas Timmins & Victor Berger
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-~~~
-
-## MIT License
-
 - smallvec 1.15.2 — https://github.com/servo/rust-smallvec
 
 ~~~text
@@ -2988,35 +2924,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-- smithay-client-toolkit 0.19.2 — https://github.com/smithay/client-toolkit
-- smithay-client-toolkit 0.20.0 — https://github.com/smithay/client-toolkit
-
-~~~text
-Copyright (c) 2018 Victor Berger
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~
-
-## MIT License
-
 - calloop 0.13.0 — https://github.com/Smithay/calloop
-- calloop 0.14.4 — https://github.com/Smithay/calloop
 
 ~~~text
 Copyright (c) 2018 Victor Berger
@@ -3417,39 +3325,6 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-- downcast-rs 1.2.1 — https://github.com/marcianx/downcast-rs
-
-~~~text
-Copyright (c) 2020 Ashish Myles and contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-~~~
-
-## MIT License
-
 - document-features 0.2.12 — https://github.com/slint-ui/document-features
 
 ~~~text
@@ -3713,35 +3588,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-- calloop-wayland-source 0.3.0 — https://github.com/smithay/calloop-wayland-source
-- calloop-wayland-source 0.4.1 — https://github.com/smithay/calloop-wayland-source
-
-~~~text
-Copyright (c) 2023 Kirill Chibisov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~
-
-## MIT License
-
 - cursor-icon 1.2.0 — https://github.com/rust-windowing/cursor-icon
-- wayland-csd-frame 0.3.0 — https://github.com/rust-windowing/wayland-csd-frame
 
 ~~~text
 Copyright (c) 2023 Kirill Chibisov
@@ -4571,35 +4418,6 @@ SOFTWARE.
 
 ## MIT License
 
-- xcursor 0.3.10 — https://github.com/esposm03/xcursor-rs
-
-~~~text
-MIT License
-
-Copyright (c) 2020 Samuele Esposito
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-~~~
-
-## MIT License
-
 - wgpu-core 25.0.2 — https://github.com/gfx-rs/wgpu
 - wgpu-hal 25.0.2 — https://github.com/gfx-rs/wgpu
 - wgpu 25.0.2 — https://github.com/gfx-rs/wgpu
@@ -4809,6 +4627,7 @@ SOFTWARE.
 
 - upyr-core 0.7.1 — https://github.com/dmytro-yemelianov/upyr
 - upyr-wasm 0.7.1 — https://github.com/dmytro-yemelianov/upyr
+- egui-winit 0.32.3 — https://github.com/emilk/egui/tree/main/crates/egui-winit
 - accesskit 0.19.0 — https://github.com/AccessKit/accesskit
 - accesskit_atspi_common 0.12.0 — https://github.com/AccessKit/accesskit
 - accesskit_consumer 0.28.0 — https://github.com/AccessKit/accesskit
@@ -4825,7 +4644,6 @@ SOFTWARE.
 - ecolor 0.32.3 — https://github.com/emilk/egui
 - eframe 0.32.3 — https://github.com/emilk/egui/tree/main/crates/eframe
 - egui-wgpu 0.32.3 — https://github.com/emilk/egui/tree/main/crates/egui-wgpu
-- egui-winit 0.32.3 — https://github.com/emilk/egui/tree/main/crates/egui-winit
 - egui 0.32.3 — https://github.com/emilk/egui
 - egui_glow 0.32.3 — https://github.com/emilk/egui/tree/main/crates/egui_glow
 - emath 0.32.3 — https://github.com/emilk/egui/tree/main/crates/emath
@@ -5594,37 +5412,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-~~~
-
-## MIT License
-
-- quick-xml 0.41.0 — https://github.com/tafia/quick-xml
-
-~~~text
-The MIT License (MIT)
-
-Copyright (c) 2016 Johann Tuffe
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 ~~~
 
