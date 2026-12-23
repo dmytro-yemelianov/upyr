@@ -2,4 +2,4 @@
 # that Enter corrects in every app: no later word can confirm them there.
 # Matched against the intended word, in lower case.
 english am an ok and are as at be but by can do for go has had he her him his how if in is it its me my no not of on or our out she so the to up us was we who why you i'm i'd
-ukrainian аби або але без був вам вас ваш вже все всі від він де для до між на нам нас наш не ні ок про раз так ти тут хай хто це цей час ще що щоб як
+ukrainian аби або але без був вам вас ваш вже все всі від він де для до між на нам нас наш не ні ок про раз так ти то тут хай хто це цей час ще що щоб як

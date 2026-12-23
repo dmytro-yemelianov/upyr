@@ -445,8 +445,10 @@ impl InputGuard {
     pub fn can_type(&self) -> bool {
         !self.activity.interrupted.get()
             && self.has_target_focus()
+            && !self.activity.hold.broken()
             && unsafe { CGEventSourceFlagsState(0) } & (MODIFIERS & !(1 << 16)) == 0
-            && input_counts() == self.input_counts
+            // Keys typed behind a held Enter have not reached the terminal.
+            && (self.activity.hold.active() || input_counts() == self.input_counts)
     }
 
     /// A terminal edit that has not started may be retried with the next

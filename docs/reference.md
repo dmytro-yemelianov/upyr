@@ -390,6 +390,11 @@ After Space, or during a word with a clear wrong-layout prefix, Upyr replaces
 only the single word or prefix it just tracked in the same
 focused window: it selects the destination layout, sends the exact number of
 Backspaces and emits Unicode text. It never sends Enter or word-kill shortcuts.
+Enter typed right after a word that needs correcting waits until the word is
+replaced, so a message is sent corrected. A line that runs a known command, a
+word that is plausible as typed (`nb`), and a word followed by a click are left
+alone, and Enter goes through at once. Such a correction cannot be undone,
+because the line has been sent.
 The clipboard is untouched. Cursor/control keys, clicks, scrolling or a changed
 focus cancel pending work. Further typing cancels a delayed correction; during
 delivery of a prepared edit, text keys retain their order after the replacement.
