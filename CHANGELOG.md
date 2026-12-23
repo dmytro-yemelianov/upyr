@@ -6,16 +6,30 @@ change between minor releases while the version is below 1.0.
 
 ## [Unreleased]
 
-### Fixed
-
-- The Linux packages start on Ubuntu 24.04 and Debian 13. Those of 0.6.0 and
-  0.7.0 needed glibc 2.43, and the DEB did not name every library it uses.
-
 ### Planned
 
 - Notarized Developer ID distribution for macOS.
 - Broader Windows and Linux desktop validation.
 - Browser adapter and npm delivery for `upyr-wasm`.
+
+## [0.7.1] - 2026-12-23
+
+Linux packages that start on current Debian and Ubuntu releases.
+
+### Added
+
+- Packages include `THIRD_PARTY_LICENSES.md`, the licenses of the Rust libraries
+  in Upyr.
+
+### Changed
+
+- `SHA256SUMS.txt` is signed with a Sigstore bundle,
+  `SHA256SUMS.txt.sigstore.json`, in place of the `.sig` and `.pem` files.
+
+### Fixed
+
+- The Linux packages start on Ubuntu 24.04 and Debian 13. Those of 0.6.0 and
+  0.7.0 needed glibc 2.43, and the DEB did not name every library it uses.
 
 ## [0.7.0] - 2026-12-22
 

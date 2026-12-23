@@ -16,7 +16,8 @@ mkdir -p "$PORTABLE" "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" \
 cp "$ROOT/target/release/upyr" "$PORTABLE/upyr"
 cp "$ROOT/target/release/upyr-background" "$PORTABLE/upyr-background"
 cp "$ROOT/target/release/upyr-settings" "$PORTABLE/upyr-settings"
-cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" "$PORTABLE/"
+cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" \
+    "$ROOT/THIRD_PARTY_LICENSES.md" "$PORTABLE/"
 chmod 755 "$PORTABLE/upyr" "$PORTABLE/upyr-background" "$PORTABLE/upyr-settings"
 
 cp "$ROOT/target/release/upyr" "$DEB_ROOT/usr/bin/upyr"
@@ -24,7 +25,8 @@ cp "$ROOT/target/release/upyr-background" "$DEB_ROOT/usr/lib/upyr/upyr-backgroun
 cp "$ROOT/target/release/upyr-settings" "$DEB_ROOT/usr/lib/upyr/upyr-settings"
 cp "$ROOT/packaging/linux/upyr.desktop" "$DEB_ROOT/usr/share/applications/dev.Upyr.Upyr.desktop"
 cp "$ROOT/packaging/linux/upyr.svg" "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/upyr.svg"
-cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" "$DEB_ROOT/usr/share/doc/upyr/"
+cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" \
+    "$ROOT/THIRD_PARTY_LICENSES.md" "$DEB_ROOT/usr/share/doc/upyr/"
 chmod 755 "$DEB_ROOT/usr/bin/upyr" "$DEB_ROOT/usr/lib/upyr/upyr-background" \
     "$DEB_ROOT/usr/lib/upyr/upyr-settings"
 

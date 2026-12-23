@@ -119,7 +119,8 @@ mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" \
 cp "$ROOT/target/release/upyr-background" "$CONTENTS/MacOS/upyr-background"
 cp "$ROOT/target/release/upyr" "$CONTENTS/MacOS/upyr"
 cp "$ROOT/target/release/upyr-settings" "$SETTINGS_CONTENTS/MacOS/upyr-settings"
-cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" "$CONTENTS/Resources/"
+cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" \
+    "$ROOT/THIRD_PARTY_LICENSES.md" "$CONTENTS/Resources/"
 test -s "$ROOT/packaging/macos/Upyr.icns" || fail "missing macOS application icon"
 cp "$ROOT/packaging/macos/Upyr.icns" "$CONTENTS/Resources/Upyr.icns"
 cp "$CONTENTS/Resources/Upyr.icns" "$SETTINGS_CONTENTS/Resources/Upyr.icns"
