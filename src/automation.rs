@@ -29,6 +29,11 @@ pub(crate) fn set_typing_timestamp(timestamp: Option<u64>) {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn typing_timestamp() -> Option<u64> {
+    TYPING_TIMESTAMP.get()
+}
+
+#[cfg(target_os = "macos")]
 mod input_guard;
 #[cfg(any(target_os = "macos", test))]
 mod keyboard;

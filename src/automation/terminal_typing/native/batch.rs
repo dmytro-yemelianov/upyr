@@ -82,6 +82,9 @@ pub(crate) struct HeldLineBreak {
 struct LineBreakArm {
     id: u64,
     duration: Duration,
+    /// The key-down the correction was decided on. A terminal edit cannot read
+    /// back what it replaces, so Enter is held only right after that key.
+    after_key: Option<u64>,
     notify: Box<dyn Fn(HeldLineBreak) + Send>,
 }
 
@@ -430,6 +433,13 @@ unsafe extern "C" fn deliver(proxy: Ref, kind: u32, event: Event, context: *mut 
             translation.apply(kind, event);
         }
     }
+    if matches!(kind, 1 | 3 | 25) {
+        // A click moves the caret away from the word a correction waits for.
+        *state
+            .line_break
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
     if kind == 10 && state.job.is_none() {
         let keycode = unsafe { CGEventGetIntegerValueField(event, 9) };
         let autorepeat = unsafe { CGEventGetIntegerValueField(event, 8) };
@@ -438,8 +448,11 @@ unsafe extern "C" fn deliver(proxy: Ref, kind: u32, event: Event, context: *mut 
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if holds_line_break(kind, own, keycode, autorepeat, false, slot.is_some()) {
-            if let Some(arm) = slot.take() {
-                drop(slot);
+            let arm = slot
+                .take()
+                .filter(|arm| terminal_anchor_matches(arm.after_key, state.last_keydown));
+            drop(slot);
+            if let Some(arm) = arm {
                 // Enter and everything after it wait until the correction of
                 // the word before it is pasted (or abandoned).
                 let signal = Arc::new(HoldSignal::default());
@@ -741,6 +754,7 @@ pub(super) fn arm_line_break(
     target_pid: i32,
     id: u64,
     duration: Duration,
+    after_key: Option<u64>,
     notify: impl Fn(HeldLineBreak) + Send + 'static,
 ) -> Result<()> {
     warm(target_pid)?;
@@ -754,6 +768,7 @@ pub(super) fn arm_line_break(
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(LineBreakArm {
             id,
             duration,
+            after_key,
             notify: Box::new(notify),
         });
         Ok(())

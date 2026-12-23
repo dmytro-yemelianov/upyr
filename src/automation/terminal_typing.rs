@@ -121,6 +121,24 @@ pub(super) fn plan_with_mapping<'a>(
     })
 }
 
+/// The last word of a line while Enter is held behind it: the same bounded
+/// word edit, without the space that would otherwise end the word.
+pub(super) fn plan_line_break<'a>(
+    expected: &str,
+    replacement: &'a str,
+    mapping: Option<&[(char, char)]>,
+) -> Option<Plan<'a>> {
+    if expected.contains(' ') || replacement.contains(' ') {
+        return None;
+    }
+    plan_with_mapping(&format!("{expected} "), &format!("{replacement} "), mapping).map(|plan| {
+        Plan {
+            backspaces: plan.backspaces - 1,
+            replacement,
+        }
+    })
+}
+
 /// Undo only an edit which the forward terminal planner could have produced,
 /// or that edit after Backspace deleted the space which ended the word.
 pub(super) fn plan_undo<'a>(expected: &str, original: &'a str) -> Option<Plan<'a>> {
@@ -404,9 +422,10 @@ mod native {
         pid: i32,
         id: u64,
         duration: std::time::Duration,
+        after_key: Option<u64>,
         notify: impl Fn(HeldLineBreak) + Send + 'static,
     ) -> Result<()> {
-        batch::arm_line_break(pid, id, duration, notify)
+        batch::arm_line_break(pid, id, duration, after_key, notify)
     }
 
     pub(crate) fn disarm_line_break() {
@@ -473,6 +492,19 @@ pub(super) use native::{Prepared, hold_target, input_source_changed, warm_target
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_break_edit_replaces_one_word_without_its_space() {
+        let edit = plan_line_break("nfr", "так", None).unwrap();
+        assert_eq!((edit.backspaces, edit.replacement), (3, "так"));
+        let edit = plan_line_break("nfr?", "так,", None).unwrap();
+        assert_eq!((edit.backspaces, edit.replacement), (4, "так,"));
+        // Never several words, a space or an arbitrary replacement.
+        assert!(plan_line_break("nj vb", "то ми", None).is_none());
+        assert!(plan_line_break("nfr ", "так ", None).is_none());
+        assert!(plan_line_break("nfr", "nfr", None).is_none());
+        assert!(plan_line_break("nfr", "rm -rf", None).is_none());
+    }
 
     #[test]
     fn contextual_edits_and_undo_are_exact_and_bounded() {

@@ -503,6 +503,9 @@ pub(crate) struct Desktop {
     /// Set once a release (paste, refusal fallback or recovery) has handled
     /// the selection, so no second recovery can move the caret again.
     selection_released: bool,
+    /// A terminal edit in front of a held Enter. Once that Enter is through,
+    /// the word is gone: the edit is never retried.
+    terminal_line_break: bool,
     saved: Option<super::SavedClipboard>,
     probe: Option<super::CopyProbe>,
     ownership: Option<crate::clipboard_guard::ClipboardOwnership>,
@@ -600,14 +603,15 @@ impl Pipeline<Desktop> {
             elapsed_us = started.elapsed().as_micros(),
             "prepared conversion activity guard"
         );
+        let terminal_line_break = terminal && held.is_some();
         let hold = match held {
             Some((pid, _)) => {
-                let adopted = (!terminal && guard.target_pid() == pid)
+                let adopted = (guard.target_pid() == pid)
                     .then(|| guard.target_window())
                     .flatten()
                     .map(|window| GuiHold { pid, window });
                 if adopted.is_none() {
-                    // Focus moved or the target is a terminal: let Enter go.
+                    // Focus moved: let Enter go.
                     let _ = super::terminal_typing::release_held(pid);
                 }
                 adopted
@@ -645,6 +649,7 @@ impl Pipeline<Desktop> {
             clipboard,
             hold,
             selection_released: false,
+            terminal_line_break,
             config: config.clone(),
             saved: None,
             probe: None,
@@ -682,6 +687,9 @@ impl Desktop {
 impl Effects for Desktop {
     fn catch_up(&self, request: &Request) -> Option<Request> {
         self.hold.as_ref()?;
+        if self.terminal_line_break {
+            return None;
+        }
         let Request::Automatic {
             expected,
             replacement,
@@ -735,9 +743,11 @@ impl Effects for Desktop {
             .is_some_and(|guard| guard.defer_cancellation())
     }
     fn typing_overtook(&self) -> bool {
-        self.guard
-            .as_ref()
-            .is_some_and(|guard| guard.typing_overtook())
+        !self.terminal_line_break
+            && self
+                .guard
+                .as_ref()
+                .is_some_and(|guard| guard.typing_overtook())
     }
     fn supports_automatic(&self) -> bool {
         crate::input_context::active() != crate::input_context::InputContext::Terminal
@@ -765,6 +775,12 @@ impl Effects for Desktop {
             (true, None) => super::terminal_typing::plan_undo(expected, replacement),
             (false, None) => super::terminal_typing::plan(expected, replacement),
         };
+        // An adopted hold is a held Enter: the word has no space after it.
+        let plan = if self.hold.is_some() {
+            super::terminal_typing::plan_line_break(expected, replacement, mapping.as_deref())
+        } else {
+            plan
+        };
         let Some(plan) = plan else {
             return Ok(Some(SelectionOutcome::NoConvertibleText));
         };
@@ -783,34 +799,42 @@ impl Effects for Desktop {
         if !self.guard.as_ref().is_some_and(|guard| guard.can_type()) {
             return Ok(Some(SelectionOutcome::Cancelled));
         }
+        let held = self.hold.take();
+        self.selection_released |= held.is_some();
         let mut layout_switched = None;
-        if !prepared.post(
-            target_pid,
-            target_window,
-            stamp,
-            self.automatic.then_some(self.terminal_anchor).flatten(),
-            || {
-                if !self
-                    .guard
-                    .as_ref()
-                    .is_some_and(|guard| guard.has_target_focus())
-                {
-                    return false;
+        let on_ready = || {
+            if !self
+                .guard
+                .as_ref()
+                .is_some_and(|guard| guard.has_target_focus())
+            {
+                return false;
+            }
+            // Commit the layout on the main thread after validation, before
+            // the target releases the complete Backspace/typing batch.
+            match self.switch_layout(self.config.direction) {
+                Ok(layout) => {
+                    layout_switched = layout;
+                    true
                 }
-                // Commit the layout on the main thread after validation, before
-                // the target releases the complete Backspace/typing batch.
-                match self.switch_layout(self.config.direction) {
-                    Ok(layout) => {
-                        layout_switched = layout;
-                        true
-                    }
-                    Err(error) => {
-                        tracing::debug!(%error, "could not restore input source");
-                        false
-                    }
+                Err(error) => {
+                    tracing::debug!(%error, "could not restore input source");
+                    false
                 }
-            },
-        )? {
+            }
+        };
+        let applied = match held {
+            // The held Enter follows the edit, or goes through alone.
+            Some(hold) => prepared.release(hold.pid, hold.window, on_ready)?,
+            None => prepared.post(
+                target_pid,
+                target_window,
+                stamp,
+                self.automatic.then_some(self.terminal_anchor).flatten(),
+                on_ready,
+            )?,
+        };
+        if !applied {
             return Ok(Some(SelectionOutcome::Cancelled));
         }
         Ok(Some(SelectionOutcome::Converted {

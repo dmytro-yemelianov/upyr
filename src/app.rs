@@ -659,11 +659,14 @@ impl App {
             }
             return;
         }
+        // In a terminal the line is gone once a held Enter follows the edit:
+        // undo would erase characters of whatever comes next.
+        let line_sent = held.is_some() && crate::input_context::terminal_typing_enabled(&config);
         let undo_text = match &request {
             ConversionRequest::Automatic {
                 expected,
                 replacement,
-            } => Some((expected.clone(), replacement.clone())),
+            } if !line_sent => Some((expected.clone(), replacement.clone())),
             _ => None,
         };
         let reverted = match (&request, revert) {
@@ -1145,6 +1148,7 @@ impl App {
         #[cfg(target_os = "macos")]
         if self.handle_slash_key(event) {
             self.auto_tracker.clear();
+            crate::automation::disarm_line_break();
             return;
         }
         #[cfg(target_os = "macos")]
@@ -1163,6 +1167,7 @@ impl App {
                 self.auto_target = FocusTarget::capture();
                 if self.auto_target.is_none() {
                     self.auto_tracker.clear();
+                    crate::automation::disarm_line_break();
                     return;
                 }
             }
@@ -1498,7 +1503,10 @@ impl App {
         }) {
             return;
         }
-        let correction = (!crate::input_context::terminal_typing_enabled(&self.config))
+        let terminal = crate::input_context::terminal_typing_enabled(&self.config);
+        // A terminal edit is checked against the key it was decided on.
+        let after_key = terminal.then(crate::automation::typing_timestamp).flatten();
+        let correction = (!terminal || after_key.is_some())
             .then(|| self.auto_tracker.line_break_sample())
             .flatten()
             .and_then(|sample| {
@@ -1506,6 +1514,7 @@ impl App {
                     &sample,
                     &self.config,
                     crate::automation::caps_lock_on(),
+                    terminal,
                 ) {
                     AutoDecision::Correct(correction) => Some(correction),
                     _ => None,
@@ -1525,6 +1534,7 @@ impl App {
                 pid,
                 id,
                 std::time::Duration::from_millis(budget),
+                after_key,
                 move |held| {
                     let _ = proxy.send_event(AppEvent::LineBreakHeld(held));
                 },

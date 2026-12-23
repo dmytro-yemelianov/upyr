@@ -750,15 +750,41 @@ fn evaluate_terminal_with_visible(
     if let Some(correction) = context {
         return AutoDecision::Correct(correction);
     }
-    evaluate_single_word(sample, config, mapping, " ", visible)
+    evaluate_single_word(sample, config, mapping, " ", visible, false)
 }
 
 /// The word before Enter on macOS: the ordinary decision first, then the
 /// short-word policy, because no later word can resolve `nfr` → `так` there.
 #[cfg(target_os = "macos")]
-pub fn evaluate_line_break(sample: &WordSample, config: &Config, caps_lock: bool) -> AutoDecision {
+pub fn evaluate_line_break(
+    sample: &WordSample,
+    config: &Config,
+    caps_lock: bool,
+    terminal: bool,
+) -> AutoDecision {
     let mapping = system_layout::shared_installed_mapping().ok().flatten();
-    evaluate_line_break_with_mapping(sample, config, mapping.as_deref(), caps_lock)
+    if terminal {
+        evaluate_terminal_line_break(sample, config, mapping.as_deref())
+    } else {
+        evaluate_line_break_with_mapping(sample, config, mapping.as_deref(), caps_lock)
+    }
+}
+
+/// The word before Enter in a terminal. Enter may run the line, and nothing can
+/// be undone after that, so this is stricter than Space: a command line is left
+/// alone whatever its last word is, and so is a word that is plausible as typed
+/// (`nb`, `dsl`).
+#[cfg(any(target_os = "macos", test))]
+fn evaluate_terminal_line_break(
+    sample: &WordSample,
+    config: &Config,
+    mapping: Option<&[(char, char)]>,
+) -> AutoDecision {
+    let visible = render_visible_context(&sample.visible_runs, mapping);
+    if is_command_line(&visible) {
+        return AutoDecision::Continue;
+    }
+    evaluate_single_word(sample, config, mapping, "", &visible, true)
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -771,7 +797,7 @@ fn evaluate_line_break_with_mapping(
     let visible = render_visible_context(&sample.visible_runs, mapping);
     match evaluate_caps_with_visible(sample, config, mapping, caps_lock, false, &visible) {
         AutoDecision::Correct(correction) => AutoDecision::Correct(correction),
-        decision => match evaluate_single_word(sample, config, mapping, "", &visible) {
+        decision => match evaluate_single_word(sample, config, mapping, "", &visible, false) {
             AutoDecision::Correct(correction) => AutoDecision::Correct(correction),
             _ => decision,
         },
@@ -821,7 +847,8 @@ fn is_command_line(visible: &str) -> bool {
 
 /// Judges only the current word, with the short-word policy, as terminals do.
 /// `boundary` is what follows the word on screen: a space, or nothing yet
-/// when Enter is held behind the correction.
+/// when Enter is held behind the correction. `guard_collisions` also leaves a
+/// listed word alone when its typed form is plausible.
 #[cfg(any(target_os = "macos", test))]
 fn evaluate_single_word(
     sample: &WordSample,
@@ -829,6 +856,7 @@ fn evaluate_single_word(
     mapping: Option<&[(char, char)]>,
     boundary: &str,
     visible: &str,
+    guard_collisions: bool,
 ) -> AutoDecision {
     let prepared = correction_policy(config);
     let configured = prepared.min_word_length;
@@ -917,7 +945,7 @@ fn evaluate_single_word(
         adjusted.min_word_length = minimum;
         // With a closing mark the typed form can be a word or an abbreviation
         // in its own right (`шт,`, `ШІ,`), so the collision guard stays on.
-        adjusted.defer_short_collisions = !listed || closing > 0;
+        adjusted.defer_short_collisions = !listed || closing > 0 || guard_collisions;
         &adjusted
     };
     let single_word = upyr_core::WordSample::new(
@@ -1716,6 +1744,52 @@ mod tests {
             replacement(evaluate_with_mapping(&sample, &Config::default(), None)).as_deref(),
             Some("то ми ")
         );
+    }
+
+    #[test]
+    fn enter_in_a_terminal_corrects_prose_and_leaves_commands() {
+        let config = Config::default();
+        let decide = |word: &str, line: &str, layout| {
+            let sample = terminal_sample(word, line, layout);
+            match evaluate_terminal_line_break(&sample, &config, None) {
+                AutoDecision::Correct(correction) => {
+                    Some((correction.expected_source, correction.replacement))
+                }
+                _ => None,
+            }
+        };
+        let english = SystemLayout::English;
+        for (word, line, expected) in [
+            ("nfr", "nfr", "так"),
+            ("nj", "nj", "то"),
+            ("nfr?", "nfr?", "так,"),
+            ("ghbdsn", "ghbdsn", "привіт"),
+            ("ghbdsn", "ok ghbdsn", "привіт"),
+        ] {
+            assert_eq!(
+                decide(word, line, english),
+                Some((word.to_owned(), expected.to_owned())),
+                "{line}"
+            );
+        }
+        for (word, line) in [
+            // Commands, whatever their last word is.
+            ("wt", "cd wt"),
+            ("yt", "rm -rf yt"),
+            ("ghbdsn", "git checkout ghbdsn"),
+            ("nfr", "ls | grep nfr"),
+            // Plausible as typed, paths and unknown short tokens.
+            ("nb", "nb"),
+            ("dsl", "dsl"),
+            ("wt/", "wt/"),
+            ("gcb", "gcb"),
+            ("ls", "ls"),
+            ("make", "make"),
+            ("yes", "yes"),
+        ] {
+            assert_eq!(decide(word, line, english), None, "{line}");
+        }
+        assert_eq!(decide("nfr", "nfr", SystemLayout::Ukrainian), None);
     }
 
     #[test]
