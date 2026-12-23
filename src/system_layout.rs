@@ -57,26 +57,51 @@ pub(crate) fn indicator_sources() -> Result<Vec<(ActiveInputSource, Vec<String>)
 /// Builds a physical-key character mapping from installed OS layouts when the
 /// platform exposes a reliable translation API.
 pub fn installed_mapping() -> Result<Option<Vec<(char, char)>>> {
-    platform::installed_mapping()
+    Ok(shared_installed_mapping()?.map(|mapping| mapping.to_vec()))
 }
 
-/// Share the same immutable installed-layout snapshot without copying its
-/// character pairs on every key. The platform snapshot already lives for the
-/// process lifetime; this does not extend its invalidation policy.
+/// One immutable snapshot of the installed layouts, shared without copying its
+/// character pairs on every key. On macOS it is replaced after a layout is
+/// added or removed; elsewhere it lives as long as the process.
 pub type SharedMapping = std::sync::Arc<[(char, char)]>;
 
 pub fn shared_installed_mapping() -> Result<Option<SharedMapping>> {
-    type Mapping = Option<SharedMapping>;
-    static SHARED: std::sync::OnceLock<std::result::Result<Mapping, String>> =
-        std::sync::OnceLock::new();
-    SHARED
-        .get_or_init(|| {
-            platform::installed_mapping()
+    static SHARED: MappingCache = MappingCache(std::sync::Mutex::new(None));
+    SHARED.get(platform::take_layout_change(), platform::installed_mapping)
+}
+
+/// Starts following layouts being added or removed in System Settings.
+#[cfg(target_os = "macos")]
+pub(crate) fn watch_installed_layouts() {
+    platform::watch_installed_layouts();
+}
+
+type CachedMapping = std::result::Result<Option<SharedMapping>, String>;
+
+/// The last mapping read, or the error that prevented it.
+struct MappingCache(std::sync::Mutex<Option<CachedMapping>>);
+
+impl MappingCache {
+    fn get(
+        &self,
+        changed: bool,
+        load: impl FnOnce() -> Result<Option<Vec<(char, char)>>>,
+    ) -> Result<Option<SharedMapping>> {
+        let mut slot = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if changed {
+            *slot = None;
+        }
+        slot.get_or_insert_with(|| {
+            load()
                 .map(|mapping| mapping.map(std::sync::Arc::from))
                 .map_err(|error| format!("{error:#}"))
         })
         .clone()
         .map_err(anyhow::Error::msg)
+    }
 }
 
 /// A main-thread snapshot of the active physical layout. Only immutable Unicode
@@ -174,7 +199,10 @@ mod platform {
         collections::HashSet,
         ffi::{CStr, c_char, c_void},
         ptr::NonNull,
-        sync::OnceLock,
+        sync::{
+            Once,
+            atomic::{AtomicBool, Ordering},
+        },
     };
 
     use anyhow::{Result, anyhow, bail};
@@ -204,11 +232,14 @@ mod platform {
         18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, // 1 through =
     ];
 
-    static INSTALLED_MAPPING: OnceLock<std::result::Result<Vec<(char, char)>, String>> =
-        OnceLock::new();
+    /// Set by the system notification, cleared by the next main-thread lookup.
+    /// Reading the layouts only then lets Carbon see the notification first.
+    static LAYOUTS_CHANGED: AtomicBool = AtomicBool::new(false);
+    static LAYOUT_OBSERVER: u8 = 0;
 
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
+        static kTISNotifyEnabledKeyboardInputSourcesChanged: CfStringRef;
         static kTISCategoryKeyboardInputSource: CfStringRef;
         static kTISPropertyInputSourceCategory: CfStringRef;
         static kTISPropertyInputSourceID: CfStringRef;
@@ -247,6 +278,21 @@ mod platform {
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
+        fn CFNotificationCenterGetDistributedCenter() -> CfTypeRef;
+        fn CFNotificationCenterAddObserver(
+            center: CfTypeRef,
+            observer: *const c_void,
+            callback: unsafe extern "C" fn(
+                CfTypeRef,
+                *mut c_void,
+                CfStringRef,
+                CfTypeRef,
+                CfTypeRef,
+            ),
+            name: CfStringRef,
+            object: CfTypeRef,
+            behavior: CfIndex,
+        );
         fn CFArrayGetCount(array: CfArrayRef) -> CfIndex;
         fn CFArrayGetValueAtIndex(array: CfArrayRef, index: CfIndex) -> *const c_void;
         fn CFBooleanGetValue(boolean: CfBooleanRef) -> Boolean;
@@ -369,14 +415,40 @@ mod platform {
         Ok(Some(source.info.clone().active_source()))
     }
 
+    unsafe extern "C" fn layouts_changed(
+        _: CfTypeRef,
+        _: *mut c_void,
+        _: CfStringRef,
+        _: CfTypeRef,
+        _: CfTypeRef,
+    ) {
+        LAYOUTS_CHANGED.store(true, Ordering::Release);
+    }
+
+    pub(super) fn watch_installed_layouts() {
+        static WATCH: Once = Once::new();
+        WATCH.call_once(|| unsafe {
+            // The subscription lives as long as the process: nothing to remove.
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDistributedCenter(),
+                (&raw const LAYOUT_OBSERVER).cast(),
+                layouts_changed,
+                kTISNotifyEnabledKeyboardInputSourcesChanged,
+                std::ptr::null(),
+                4, // CFNotificationSuspensionBehaviorDeliverImmediately
+            );
+        });
+    }
+
+    /// Input sources may only be read on the main thread, so other threads keep
+    /// the previous mapping and leave the change for it.
+    pub(super) fn take_layout_change() -> bool {
+        objc2::MainThreadMarker::new().is_some() && LAYOUTS_CHANGED.swap(false, Ordering::AcqRel)
+    }
+
     pub fn installed_mapping() -> Result<Option<Vec<(char, char)>>> {
-        let mapping = INSTALLED_MAPPING
-            .get_or_init(|| generate_installed_mapping().map_err(|error| format!("{error:#}")));
-        match mapping {
-            Ok(mapping) if mapping.is_empty() => Ok(None),
-            Ok(mapping) => Ok(Some(mapping.clone())),
-            Err(error) => Err(anyhow!(error.clone())),
-        }
+        let mapping = generate_installed_mapping()?;
+        Ok((!mapping.is_empty()).then_some(mapping))
     }
 
     pub(super) fn current_key_text_map() -> Option<std::sync::Arc<super::KeyTextMap>> {
@@ -920,6 +992,11 @@ mod platform {
         })
     }
 
+    /// Layouts installed while Upyr runs are read after a restart.
+    pub(super) fn take_layout_change() -> bool {
+        false
+    }
+
     pub fn installed_mapping() -> Result<Option<Vec<(char, char)>>> {
         let mapping = INSTALLED_MAPPING
             .get_or_init(|| generate_installed_mapping().map_err(|error| format!("{error:#}")));
@@ -1137,6 +1214,11 @@ mod platform {
         })
     }
 
+    /// Layouts installed while Upyr runs are read after a restart.
+    pub(super) fn take_layout_change() -> bool {
+        false
+    }
+
     pub fn installed_mapping() -> Result<Option<Vec<(char, char)>>> {
         let mapping = INSTALLED_MAPPING
             .get_or_init(|| generate_installed_mapping().map_err(|error| format!("{error:#}")));
@@ -1297,6 +1379,11 @@ mod platform {
         Ok(SwitchOutcome::Unsupported)
     }
 
+    /// Layouts installed while Upyr runs are read after a restart.
+    pub(super) fn take_layout_change() -> bool {
+        false
+    }
+
     pub fn installed_mapping() -> Result<Option<Vec<(char, char)>>> {
         Ok(None)
     }
@@ -1305,6 +1392,23 @@ mod platform {
 #[cfg(test)]
 mod cross_platform_tests {
     use super::*;
+
+    #[test]
+    fn the_mapping_is_read_again_only_after_the_layouts_change() {
+        let cache = MappingCache(std::sync::Mutex::new(None));
+        let unread = || panic!("the layouts were read without a change");
+
+        assert!(cache.get(false, || anyhow::bail!("no layouts")).is_err());
+        assert!(cache.get(false, unread).is_err(), "a failure is remembered");
+        let first = cache.get(true, || Ok(Some(vec![('a', 'ф')]))).unwrap();
+        assert_eq!(first.as_deref(), Some(&[('a', 'ф')][..]));
+        assert_eq!(cache.get(false, unread).unwrap(), first);
+        let second = cache.get(true, || Ok(Some(vec![('s', 'і')]))).unwrap();
+        assert_eq!(second.as_deref(), Some(&[('s', 'і')][..]));
+        // A layout removed: the built-in map applies again.
+        assert_eq!(cache.get(true, || Ok(None)).unwrap(), None);
+        assert_eq!(cache.get(false, unread).unwrap(), None);
+    }
 
     #[test]
     fn parses_xkb_layout_groups() {
